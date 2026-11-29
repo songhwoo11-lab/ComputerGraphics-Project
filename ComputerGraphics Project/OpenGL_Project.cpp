@@ -154,6 +154,45 @@ namespace {
 	std::u32string ascii_to_u32(const std::string& ascii) {
 		return std::u32string(ascii.begin(), ascii.end()); // 아스키에서 u32로
 	}
+
+	bool CollidModelCheck(const glm::vec3& playerPos, const Model& model, float radius = 1.5f) {
+		glm::vec3 diff = playerPos - model.getPos();
+
+		float c = cos(-model.getYaw());
+		float s = sin(-model.getYaw());
+
+		float localX = diff.x * c + diff.z * s;
+		float localZ = -diff.x * s + diff.z * c;
+
+		glm::vec3 half = model.getsize() * 0.5f;
+
+		if (playerPos.y < model.getPos().y - half.y || playerPos.y > model.getPos().y + half.y + 4.0f) {
+			return false;
+		}
+
+		float closestX = localX;
+		if (closestX < -half.x) closestX = -half.x;
+		else if (closestX > half.x) closestX = half.x;
+
+		float closestZ = localZ;
+		if (closestZ < -half.z) closestZ = -half.z;
+		else if (closestZ > half.z) closestZ = half.z;
+
+		float dx = localX - closestX;
+		float dz = localZ - closestZ;
+
+		return (dx * dx + dz * dz) < (radius * radius);
+	}
+
+	bool checkCollision(const glm::vec3& pos) {
+		for (const auto& building : buildings) {
+			if (CollidModelCheck(pos, building)) return true;
+		}
+		for (const auto& camp : camps) {
+			if (CollidModelCheck(pos, camp)) return true;
+		}
+		return false;
+	}
 }
 
 void OpenGL::SetBuffer()
@@ -195,12 +234,20 @@ void OpenGL::startPractice()
 
 	// 폐건물
 	buildings.emplace_back("Object\\cube.obj", glm::vec3(-45.0f, 15.0f, 60.0f), glm::vec3(16.0f, 30.0f, 16.0f));
+	buildings.back().SetYaw(glm::radians(25.0f));
+
 	buildings.emplace_back("Object\\cube.obj", glm::vec3(45.0f, 20.0f, 75.0f), glm::vec3(20.0f, 40.0f, 18.0f));
-	buildings.emplace_back("Object\\cube.obj", glm::vec3(-60.0f, 12.5f, -35.0f), glm::vec3(18.0f, 25.0f, 14.0f));
-	buildings.emplace_back("Object\\cube.obj", glm::vec3(55.0f, 17.5f, -50.0f), glm::vec3(16.0f, 35.0f, 16.0f));
+	buildings.back().SetYaw(glm::radians(-15.0f));
+
+	buildings.emplace_back("Object\\cube.obj", glm::vec3(-20.0f, 12.5f, 110.0f), glm::vec3(18.0f, 25.0f, 14.0f));
+	buildings.back().SetYaw(glm::radians(45.0f));
+
+	buildings.emplace_back("Object\\cube.obj", glm::vec3(25.0f, 17.5f, 125.0f), glm::vec3(16.0f, 35.0f, 16.0f));
+	buildings.back().SetYaw(glm::radians(-30.0f));
 	
 	// 캠프
-	camps.emplace_back("Object\\cube.obj", glm::vec3(-18.0f, 2.5f, 25.0f), glm::vec3(10.0f, 5.0f, 8.0f));
+	camps.emplace_back("Object\\cube.obj", glm::vec3(0.0f, 18.0f, -30.0f), glm::vec3(180.0f, 36.0f, 25.0f));
+	camps.back().SetYaw(glm::radians(0.0f));
 }
 
 void OpenGL::mainloop() {
@@ -278,9 +325,19 @@ void OpenGL::Timer(double time)
 		fir = sec;
 		// 작업 처리	
 		auto front = pCamera->getFront();
-		pCamera->eye += frontState * glm::vec3(front.x, 0, front.z);
+		glm::vec3 moveDelta = frontState * glm::vec3(front.x, 0.0f, front.z);
 		front = glm::rotate(glm::mat4(1.0f), glm::radians(90.f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(front, 1.0f);
-		pCamera->eye += leftState * glm::vec3(front.x, 0, front.z);
+		moveDelta += leftState * glm::vec3(front.x, 0.0f, front.z);
+
+		glm::vec3 nextX = pCamera->eye + glm::vec3(moveDelta.x, 0.0f, 0.0f);
+		if (not checkCollision(nextX)) {
+			pCamera->eye.x = nextX.x;
+		}
+
+		glm::vec3 nextZ = pCamera->eye + glm::vec3(0.0f, 0.0f, moveDelta.z);
+		if (not checkCollision(nextZ)) {
+			pCamera->eye.z = nextZ.z;
+		}
 
 		if (shooting and not reload and magazine > 0 and glm::vec3() == aniPos) {
 			magazine -= 1;
