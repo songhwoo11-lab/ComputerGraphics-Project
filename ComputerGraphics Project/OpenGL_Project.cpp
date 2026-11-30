@@ -78,10 +78,34 @@ private:
 
 };
 
+class Zombie : public Model {
+public:
+	Zombie(glm::vec3 pos, float moveSpeed = 0.05f)
+		: Model("Object\\cube.obj", glm::vec3(pos.x, 2.5f, pos.z), glm::vec3(2.5f, 5.0f, 2.0f), glm::vec3(0.2f, 0.6f, 0.2f)),
+		speed{ moveSpeed }
+	{
+	}
+
+	void update(const glm::vec3& targetPos) {
+		glm::vec3 dir = targetPos - getPos();
+		dir.y = 0.0f;
+
+		float dist = glm::length(dir);
+		if (dist > 3.0f) { // 플레이어 바로 앞까지만 접근
+			dir = glm::normalize(dir);
+			move(dir * speed);
+			SetYaw(atan2(dir.x, dir.z)); // 플레이어 방향 바라보기
+		}
+	}
+
+private:
+	float speed;
+};
+
 namespace {
 	Shader shader;
 	Texture ak47Text, floorText, bulletText;
-	Texture buildingText, campText;
+	Texture buildingText, campText, zombieText;
 	Font font;
 
 	bool timer = true;
@@ -119,6 +143,7 @@ namespace {
 	std::vector<Bullet> bullets;
 	std::vector<Model> buildings;
 	std::vector<Model> camps;
+	std::vector<Zombie> zombies;
 }
 
 namespace {
@@ -224,6 +249,7 @@ void OpenGL::startPractice()
 	bulletText = Texture("image\\bullet.png");
 	buildingText = Texture("image\\building.png");
 	campText = Texture("image\\camp.png");
+	zombieText = Texture("image\\zombie.png");
 	font = Font("C:\\Windows\\Fonts\\HMKMRHD.TTF"); 
 
 	EnableState(GL_DEPTH_TEST);
@@ -248,6 +274,11 @@ void OpenGL::startPractice()
 	// 캠프
 	camps.emplace_back("Object\\cube.obj", glm::vec3(0.0f, 18.0f, -30.0f), glm::vec3(180.0f, 36.0f, 25.0f));
 	camps.back().SetYaw(glm::radians(0.0f));
+
+	// 좀비
+	zombies.emplace_back(glm::vec3(0.0f, 2.5f, 150.0f), 0.05f);
+	zombies.emplace_back(glm::vec3(-12.0f, 2.5f, 160.0f), 0.04f);
+	zombies.emplace_back(glm::vec3(12.0f, 2.5f, 170.0f), 0.06f);
 }
 
 void OpenGL::mainloop() {
@@ -287,6 +318,9 @@ void OpenGL::rendering() {
 
 	campText.BindTexture();
 	for (const auto& camp : camps) camp.draw(shader);
+
+	zombieText.BindTexture();
+	for (const auto& zombie : zombies) zombie.draw(shader);
 
 	ak47Text.BindTexture();
 	ak47.draw(shader);
@@ -328,6 +362,10 @@ void OpenGL::Timer(double time)
 		glm::vec3 moveDelta = frontState * glm::vec3(front.x, 0.0f, front.z);
 		front = glm::rotate(glm::mat4(1.0f), glm::radians(90.f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(front, 1.0f);
 		moveDelta += leftState * glm::vec3(front.x, 0.0f, front.z);
+
+		for (auto& zombie : zombies) {
+			zombie.update(pCamera->eye);
+		}
 
 		glm::vec3 nextX = pCamera->eye + glm::vec3(moveDelta.x, 0.0f, 0.0f);
 		if (not checkCollision(nextX)) {
