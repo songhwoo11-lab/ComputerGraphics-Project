@@ -78,28 +78,73 @@ private:
 
 };
 
-class Zombie : public Model {
+class Zombie {
 public:
-	Zombie(glm::vec3 pos, float moveSpeed = 0.05f)
-		: Model("Object\\cube.obj", glm::vec3(pos.x, 2.5f, pos.z), glm::vec3(2.5f, 5.0f, 2.0f), glm::vec3(0.2f, 0.6f, 0.2f)),
-		speed{ moveSpeed }
+	enum class ZomKind {Common, Bomber, Dog};
+
+	Zombie(glm::vec3 pos, float moveSpeed = 0.05f, ZomKind zk = ZomKind::Common)
+		: model{},
+		speed{ moveSpeed },
+		kind{zk}
 	{
+		switch (zk) {
+		case ZomKind::Common:
+		case ZomKind::Bomber:
+			// 몸통
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 2.8f, pos.z), glm::vec3(1.5f, 2.4f, 1.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			// 다리
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 0.5, 1.25f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f))); // 왼 다리
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 0.5, 0.45f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 0.5, 1.25f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f))); // 오른 다리
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 0.5, 0.45f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			// 팔
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 3.7f, pos.z - 0.5f), glm::vec3(0.5f, 0.5f, 2.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 3.7f, pos.z - 0.5f), glm::vec3(0.5f, 0.5f, 2.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			// 머리
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 4.5f, pos.z), glm::vec3(1.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			break;
+		case ZomKind::Dog:
+			// 몸통
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 1.5f, pos.z), glm::vec3(1.6f, 1.0f, 3.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			// 다리
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 1.35f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 뒤 왼발
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 0.45f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 1.35f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 뒤 오른발
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 0.45f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 뒤 오른발
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 1.35f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 왼발
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 0.45f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 왼발
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 1.35f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 오른발
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 0.45f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 오른발
+			// 머리
+			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 2.5f, pos.z - 1.5f), glm::vec3(1.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			break;
+		}
 	}
 
 	void update(const glm::vec3& targetPos) {
-		glm::vec3 dir = targetPos - getPos();
+		glm::vec3 dir = targetPos - model[0].getPos();
 		dir.y = 0.0f;
 
 		float dist = glm::length(dir);
 		if (dist > 3.0f) { // 플레이어 바로 앞까지만 접근
 			dir = glm::normalize(dir);
-			move(dir * speed);
-			SetYaw(atan2(dir.x, dir.z)); // 플레이어 방향 바라보기
+			for (auto& mesh : model)
+			{
+				mesh.move(dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f));
+				mesh.SetYaw(atan2(dir.x, dir.z)); // 플레이어 방향 바라보기
+			}
 		}
+		
+	}
+
+	void draw(const Shader& shader) const {
+		for (const auto& mesh : model) mesh.draw(shader);
 	}
 
 private:
+	std::vector<Model> model;
 	float speed;
+	ZomKind kind;
 };
 
 namespace {
@@ -276,9 +321,9 @@ void OpenGL::startPractice()
 	camps.back().SetYaw(glm::radians(0.0f));
 
 	// 좀비
-	zombies.emplace_back(glm::vec3(0.0f, 2.5f, 150.0f), 0.05f);
-	zombies.emplace_back(glm::vec3(-12.0f, 2.5f, 160.0f), 0.04f);
-	zombies.emplace_back(glm::vec3(12.0f, 2.5f, 170.0f), 0.06f);
+	zombies.emplace_back(glm::vec3(0.0f, 2.5f, 150.0f), 0.05f, Zombie::ZomKind::Common);
+	zombies.emplace_back(glm::vec3(-12.0f, 2.5f, 160.0f), 0.04f, Zombie::ZomKind::Bomber);
+	zombies.emplace_back(glm::vec3(12.0f, 2.5f, 170.0f), 0.06f, Zombie::ZomKind::Dog);
 }
 
 void OpenGL::mainloop() {

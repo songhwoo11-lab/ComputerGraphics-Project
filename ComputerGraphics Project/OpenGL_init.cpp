@@ -51,6 +51,7 @@ int OpenGL::init_OpenGL(std::string_view title) {
 
 void OpenGL::UpdateProjection()
 {
+	if (height == 0) return;
 	projection = pCamera->getPerspectiveMatrix(width / (float)height, Znear, Zfar);
 	ortho = pCamera->getOrthographicMatrix(0.0f, (float)width, 0.0f, (float)height, -1.f, 10.f);
 }
