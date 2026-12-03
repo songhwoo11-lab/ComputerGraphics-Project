@@ -147,6 +147,23 @@ private:
 	ZomKind kind;
 };
 
+class Supply : public Model{
+public:
+	Supply(glm::vec3 pos, glm::vec3 dir)
+		: Model("object\\cube.obj", pos, glm::vec3(5.0f), glm::vec3(1.0f)), direct{ dir }
+	{}
+	void update() {
+		move(direct);
+		if (getPos().y <= 2.5f) {
+			direct = glm::vec3();
+			SetPos(glm::vec3(getPos().x, 2.5f, getPos().z));
+		}
+	}
+private:
+	glm::vec3 direct;
+
+};
+
 namespace {
 	Shader shader;
 	Texture ak47Text, floorText, bulletText;
@@ -165,6 +182,7 @@ namespace {
 	glm::vec3 aniPos = glm::vec3();
 	glm::vec3 pos = glm::vec3(-0.8, -0.6, 1.6);
 	int magazine = 30; // 잔탄 수
+	int totalMagazine = 30; // 남은 탄환 수
 
 	// 마우스 커서 움직임
 	bool MouseEntered = false;
@@ -189,6 +207,10 @@ namespace {
 	std::vector<Model> buildings;
 	std::vector<Model> camps;
 	std::vector<Zombie> zombies;
+	std::vector<Supply> supplies;
+
+	bool isColliSupply = false;
+	int supplyIdx = -1;
 }
 
 namespace {
@@ -261,6 +283,7 @@ namespace {
 		for (const auto& camp : camps) {
 			if (CollidModelCheck(pos, camp)) return true;
 		}
+		
 		return false;
 	}
 }
@@ -324,6 +347,9 @@ void OpenGL::startPractice()
 	zombies.emplace_back(glm::vec3(0.0f, 2.5f, 150.0f), 0.05f, Zombie::ZomKind::Common);
 	zombies.emplace_back(glm::vec3(-12.0f, 2.5f, 160.0f), 0.04f, Zombie::ZomKind::Bomber);
 	zombies.emplace_back(glm::vec3(12.0f, 2.5f, 170.0f), 0.06f, Zombie::ZomKind::Dog);
+
+	// 보급품
+	supplies.emplace_back(glm::vec3(10.0f, 10.f, 10.f), glm::vec3(0.0f, -0.1f, 0.0f));
 }
 
 void OpenGL::mainloop() {
@@ -373,6 +399,9 @@ void OpenGL::rendering() {
 	bulletText.BindTexture();
 	for (const auto& bullet : bullets) bullet.draw(shader);
 
+
+	for (const auto& supply : supplies) supply.draw(shader);
+
 	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "ourTexture"), 0);
 
 	glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "projection"), 1, GL_FALSE, glm::value_ptr(ortho));
@@ -383,7 +412,8 @@ void OpenGL::rendering() {
 	glDisable(GL_DEPTH_TEST);
 
 	if(reload) font.RenderText(shader, ascii_to_u32("reloading..."), 0, 50, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
-	font.RenderText(shader, ascii_to_u32("ammo: " + std::to_string(magazine)+ "/30"), 0, 0, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
+	if(isColliSupply)font.RenderText(shader, ascii_to_u32("Press F to interact supply"), width / 2 - 80, 200, 0.2, glm::vec3(0.2f, 0.2f, 1.0f));
+	font.RenderText(shader, ascii_to_u32("ammo: " + std::to_string(magazine)+ "/"+std::to_string(totalMagazine)), 0, 0, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
 
 
 	glEnable(GL_DEPTH_TEST);
@@ -403,10 +433,27 @@ void OpenGL::Timer(double time)
 	if (sec - fir >= time) {
 		fir = sec;
 		// 작업 처리	
+
 		auto front = pCamera->getFront();
 		glm::vec3 moveDelta = frontState * glm::vec3(front.x, 0.0f, front.z);
 		front = glm::rotate(glm::mat4(1.0f), glm::radians(90.f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(front, 1.0f);
 		moveDelta += leftState * glm::vec3(front.x, 0.0f, front.z);
+
+		for (auto& supply : supplies) {
+			supply.update();
+		}
+		
+		for (int i = 0; i < supplies.size(); ++i) {
+			if (CollidModelCheck(pCamera->eye, supplies[i])) {
+				isColliSupply = true;
+				supplyIdx = i;
+				break;
+			}
+			else if(isColliSupply) {
+				isColliSupply = false;
+				supplyIdx = -1;
+			}
+		}
 
 		for (auto& zombie : zombies) {
 			zombie.update(pCamera->eye);
@@ -429,11 +476,14 @@ void OpenGL::Timer(double time)
 		}
 		else {
 			if (not reload and magazine == 0) {
-				reload = true;
-				reloadFirstTime = glfwGetTime();
+				if (totalMagazine > 0) {
+					reload = true;
+					reloadFirstTime = glfwGetTime();
+				}
+			} else {
+				aniPos += glm::vec3(0.0f, 0.0f, 0.05f);
+				if (aniPos.z >= 0.0f) aniPos = glm::vec3();
 			}
-			aniPos += glm::vec3(0.0f, 0.0f, 0.05f);
-			if (aniPos.z >= 0.0f) aniPos = glm::vec3();
 		}
 		if (isJump) {
 			pCamera->eye += glm::vec3(0.0f, glm::cos(delta), 0.0f);
@@ -459,7 +509,15 @@ void OpenGL::Timer(double time)
 		if (reload) {
 			if (sec - reloadFirstTime >= reloadTime) {
 				reload = false;
-				magazine = 30;
+				int diff = 30 - magazine;
+				if(totalMagazine >= diff) {
+					totalMagazine -= diff;
+					magazine += diff;
+				}
+				else {
+					magazine += totalMagazine;
+					totalMagazine = 0;
+				}
 			}
 		}
 		// std::cout << "(" << pCamera->eye.x << ", " << pCamera->eye.y << ", " << pCamera->eye.z << ")\n";
@@ -484,7 +542,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 		}
 		break;
 	case GLFW_KEY_R:
-		if (not reload and magazine < 30)
+		if (not reload and magazine < 30 and totalMagazine > 0)
 		{
 			reload = true;
 			reloadFirstTime = glfwGetTime();
@@ -514,6 +572,14 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			leftState -= pixelpersec;
 		if (action == GLFW_RELEASE)
 			leftState += pixelpersec;
+		break;
+	case GLFW_KEY_F:
+		if (isColliSupply) {
+			supplies.erase(supplies.begin() + supplyIdx);
+
+			isColliSupply = false;
+			supplyIdx = -1;
+		}
 		break;
 	case GLFW_KEY_F1:
 		pCamera->move(glm::vec3(0.1f, 0.0f, 0.0f));
