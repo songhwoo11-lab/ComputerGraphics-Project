@@ -149,9 +149,18 @@ private:
 
 class Supply : public Model{
 public:
+	enum class Kind {None, CampHealth, InjuryTreatment};
 	Supply(glm::vec3 pos, glm::vec3 dir)
 		: Model("object\\cube.obj", pos, glm::vec3(5.0f), glm::vec3(1.0f)), direct{ dir }
-	{}
+	{ 
+		std::random_device rd;
+		std::mt19937 dre{ rd() };
+		std::uniform_int_distribution ran{1,100};
+		auto random = ran(dre);
+		if (random <= 80) kind = Kind::None;
+		else if (random <= 90) kind = Kind::CampHealth;
+		else kind = Kind::InjuryTreatment;
+	}
 	void update() {
 		move(direct);
 		if (getPos().y <= 2.5f) {
@@ -159,8 +168,10 @@ public:
 			SetPos(glm::vec3(getPos().x, 2.5f, getPos().z));
 		}
 	}
+	Kind getKind() const { return kind; }
 private:
 	glm::vec3 direct;
+	Kind kind;
 
 };
 
@@ -182,7 +193,7 @@ namespace {
 	glm::vec3 aniPos = glm::vec3();
 	glm::vec3 pos = glm::vec3(-0.8, -0.6, 1.6);
 	int magazine = 30; // 잔탄 수
-	int totalMagazine = 30; // 남은 탄환 수
+	int totalMagazine = 180; // 남은 탄환 수
 
 	// 마우스 커서 움직임
 	bool MouseEntered = false;
@@ -575,8 +586,25 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 		break;
 	case GLFW_KEY_F:
 		if (isColliSupply) {
-			supplies.erase(supplies.begin() + supplyIdx);
+			auto knd = supplies[supplyIdx].getKind();
+			//
+			switch (knd) {
+			case Supply::Kind::None:
+				// 기본
+				std::cout << "기본" << '\n';
+				break;
+			case Supply::Kind::CampHealth:
+				// 캠프 수리
+				std::cout << "캠프 수리" << '\n';
+				break;
+			case Supply::Kind::InjuryTreatment:
+				// 부상 치료
+				std::cout << "부상 치료" << '\n';
+				break;
+			}
+			totalMagazine += 30;
 
+			supplies.erase(supplies.begin() + supplyIdx);
 			isColliSupply = false;
 			supplyIdx = -1;
 		}
