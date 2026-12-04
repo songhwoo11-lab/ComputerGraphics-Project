@@ -136,21 +136,62 @@ public:
 		dir.y = 0.0f;
 
 		float dist = glm::length(dir);
-		if (dist > 3.0f) { // 플레이어 바로 앞까지만 접근
+		if (dist > 0.001f) {
 			dir = glm::normalize(dir);
-			rootPos += dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
-
-			float yaw = atan2(-dir.x, -dir.z); // 회전각도 계산
-			glm::mat4 rot = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)); // 회전횡렬
-
-			for (size_t i = 0; i < model.size(); ++i) {
-				glm::vec3 rotatedOffset = glm::vec3(rot * glm::vec4(offsets[i], 1.0f));
-				model[i].SetPos(rootPos + rotatedOffset);
-				model[i].SetYaw(yaw);
-			}
 		}
-		
+
+		// 이동 및 공격 상태 판정
+		bool isAttacking = false;
+		if (dist > 3.5f) {
+			rootPos += dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
+			attackAngle = 0.0f; // 멀어지면 애니메이션 초기화
+		}
+		else {
+			isAttacking = true;
+			attackAngle += 0.15f; // 공격 속도 (값이 클수록 빠름)
+		}
+
+		float yaw = atan2(-dir.x, -dir.z);
+		glm::mat4 yawRot = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+
+		for (size_t i = 0; i < model.size(); ++i) {
+			glm::vec3 partOffset = offsets[i];
+			float partPitch = 0.0f;
+
+			if (isAttacking) {
+				if (kind == ZomKind::Common || kind == ZomKind::Bomber) {
+					// 팔(인덱스 5, 6)을 어깨 기준으로 위아래로 휘두르기
+					if (i == 5 || i == 6) {
+						float swing = sin(attackAngle) * glm::radians(45.0f);
+						partPitch = swing;
+
+						// 어깨 위치(y=3.7, z=0.0)를 축으로 팔 중심 회전
+						glm::vec3 shoulder(partOffset.x, 3.7f, 0.0f);
+						glm::vec3 rel = partOffset - shoulder;
+						glm::mat4 pitchRot = glm::rotate(glm::mat4(1.0f), partPitch, glm::vec3(1.0f, 0.0f, 0.0f));
+						partOffset = shoulder + glm::vec3(pitchRot * glm::vec4(rel, 1.0f));
+					}
+				}
+				else if (kind == ZomKind::Dog) {
+					// 몸 전체가 앞(-Z)으로 살짝 덮치는 모션
+					float lunge = (sin(attackAngle) > 0.0f) ? sin(attackAngle) * 0.8f : 0.0f;
+					partOffset.z -= lunge;
+
+					// 머리(인덱스 9) 위아래로 물기 모션
+					if (i == 9) {
+						partPitch = sin(attackAngle) * glm::radians(25.0f);
+					}
+				}
+			}
+
+			glm::vec3 rotatedOffset = glm::vec3(yawRot * glm::vec4(partOffset, 1.0f));
+			model[i].SetPos(rootPos + rotatedOffset);
+			model[i].SetYaw(yaw);
+			model[i].SetPitch(partPitch);
+		}
 	}
+
+
 
 	void draw(const Shader& shader) const {
 		for (const auto& mesh : model) mesh.draw(shader);
@@ -166,6 +207,7 @@ private:
 	std::vector < glm::vec3> offsets;
 	std::vector<Model> model;
 	float speed;
+	float attackAngle = 0.0f;
 	ZomKind kind;
 };
 
@@ -407,7 +449,7 @@ void OpenGL::startPractice()
 	zombies.emplace_back(glm::vec3(12.0f, 2.5f, 170.0f), 0.06f, Zombie::ZomKind::Dog);
 
 	// 보급품
-	supplies.emplace_back(glm::vec3(10.0f, 10.f, 10.f), glm::vec3(0.0f, -0.1f, 0.0f));
+	supplies.emplace_back(glm::vec3(10.0f, 40.f, 10.f), glm::vec3(0.0f, -0.1f, 0.0f));
 }
 
 void OpenGL::mainloop() {
@@ -459,9 +501,6 @@ void OpenGL::rendering() {
 
 	bulletText.BindTexture();
 	for (const auto& bullet : bullets) bullet.draw(shader);
-
-
-	for (const auto& supply : supplies) supply.draw(shader);
 
 	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "ourTexture"), 0);
 
