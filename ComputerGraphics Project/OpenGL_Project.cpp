@@ -187,7 +187,7 @@ private:
 namespace {
 	Shader shader;
 	Texture ak47Text, floorText, bulletText;
-	Texture buildingText, campText, zombieText;
+	Texture buildingText, campText, zombieText, supplyText;
 	Font font;
 
 	bool timer = true;
@@ -362,6 +362,7 @@ void OpenGL::startPractice()
 	buildingText = Texture("image\\building.png");
 	campText = Texture("image\\camp.png");
 	zombieText = Texture("image\\zombie.png");
+	supplyText = Texture("image\\supply.png");
 	font = Font("C:\\Windows\\Fonts\\HMKMRHD.TTF"); 
 
 	EnableState(GL_DEPTH_TEST);
@@ -429,6 +430,9 @@ void OpenGL::rendering() {
 
 	buildingText.BindTexture();
 	for (const auto& building : buildings) building.draw(shader);
+
+	supplyText.BindTexture();
+	for (const auto& supply : supplies) supply.draw(shader);
 	
 
 	campText.BindTexture();
