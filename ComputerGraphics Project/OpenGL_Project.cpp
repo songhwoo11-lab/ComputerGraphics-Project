@@ -92,55 +92,61 @@ public:
 	enum class ZomKind {Common, Bomber, Dog};
 
 	Zombie(glm::vec3 pos, float moveSpeed = 0.05f, ZomKind zk = ZomKind::Common)
-		: model{},
+		: rootPos{pos.x, 0.0f, pos.z},
 		speed{ moveSpeed },
 		kind{zk}
 	{
+		glm::vec3 green(0.2f, 0.6f, 0.2f);
 		switch (zk) {
 		case ZomKind::Common:
 		case ZomKind::Bomber:
 			// 몸통
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 2.8f, pos.z), glm::vec3(1.5f, 2.4f, 1.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			addPart(glm::vec3(0.0f, 2.8f, 0.0f), glm::vec3(1.5f, 2.4f, 1.0f), green);
 			// 다리
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 0.5, 1.25f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f))); // 왼 다리
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 0.5, 0.45f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f)));
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 0.5, 1.25f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f))); // 오른 다리
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 0.5, 0.45f, pos.z), glm::vec3(0.5f, 0.8f, 0.5f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			addPart(glm::vec3(-0.5f, 1.25f, 0.0f), glm::vec3(0.5f, 0.8f, 0.5f), green); // 왼 다리
+			addPart(glm::vec3(-0.5f, 0.45f, 0.0f), glm::vec3(0.5f, 0.8f, 0.5f), green);
+			addPart(glm::vec3(0.5f, 1.25f, 0.0f), glm::vec3(0.5f, 0.8f, 0.5f), green);  // 오른 다리
+			addPart(glm::vec3(0.5f, 0.45f, 0.0f), glm::vec3(0.5f, 0.8f, 0.5f), green);
 			// 팔
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 3.7f, pos.z - 0.5f), glm::vec3(0.5f, 0.5f, 2.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 3.7f, pos.z - 0.5f), glm::vec3(0.5f, 0.5f, 2.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			addPart(glm::vec3(-1.0f, 3.7f, -0.5f), glm::vec3(0.5f, 0.5f, 2.0f), green);
+			addPart(glm::vec3(1.0f, 3.7f, -0.5f), glm::vec3(0.5f, 0.5f, 2.0f), green);
 			// 머리
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 4.5f, pos.z), glm::vec3(1.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			addPart(glm::vec3(0.0f, 4.5f, 0.0f), glm::vec3(1.0f), green);
 			break;
 		case ZomKind::Dog:
 			// 몸통
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 1.5f, pos.z), glm::vec3(1.6f, 1.0f, 3.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			addPart(glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(1.6f, 1.0f, 3.0f), green);
 			// 다리
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 1.35f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 뒤 왼발
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 0.45f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f)));
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 1.35f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 뒤 오른발
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 0.45f, pos.z + 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 뒤 오른발
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 1.35f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 왼발
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x - 1, 0.45f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 왼발
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 1.35f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 오른발
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x + 1, 0.45f, pos.z - 1), glm::vec3(0.4f, 0.9f, 0.4f), glm::vec3(0.2f, 0.6f, 0.2f))); // 앞 오른발
+			addPart(glm::vec3(-1.0f, 1.35f, 1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green);  // 뒤 왼발
+			addPart(glm::vec3(-1.0f, 0.45f, 1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green);
+			addPart(glm::vec3(1.0f, 1.35f, 1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green);   // 뒤 오른발
+			addPart(glm::vec3(1.0f, 0.45f, 1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green);
+			addPart(glm::vec3(-1.0f, 1.35f, -1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green); // 앞 왼발
+			addPart(glm::vec3(-1.0f, 0.45f, -1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green);
+			addPart(glm::vec3(1.0f, 1.35f, -1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green);  // 앞 오른발
+			addPart(glm::vec3(1.0f, 0.45f, -1.0f), glm::vec3(0.4f, 0.9f, 0.4f), green);
 			// 머리
-			model.push_back(Model("Object\\cube.obj", glm::vec3(pos.x, 2.5f, pos.z - 1.5f), glm::vec3(1.0f), glm::vec3(0.2f, 0.6f, 0.2f)));
+			addPart(glm::vec3(0.0f, 2.5f, -1.5f), glm::vec3(1.0f), green);
 			break;
 		}
 	}
 
 	void update(const glm::vec3& targetPos) {
-		glm::vec3 dir = targetPos - model[0].getPos();
+		glm::vec3 dir = targetPos - rootPos;
 		dir.y = 0.0f;
 
 		float dist = glm::length(dir);
 		if (dist > 3.0f) { // 플레이어 바로 앞까지만 접근
 			dir = glm::normalize(dir);
-			for (auto& mesh : model)
-			{
-				mesh.move(dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f));
-				mesh.SetYaw(atan2(dir.x, dir.z)); // 플레이어 방향 바라보기
+			rootPos += dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
+
+			float yaw = atan2(-dir.x, -dir.z); // 회전각도 계산
+			glm::mat4 rot = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)); // 회전횡렬
+
+			for (size_t i = 0; i < model.size(); ++i) {
+				glm::vec3 rotatedOffset = glm::vec3(rot * glm::vec4(offsets[i], 1.0f));
+				model[i].SetPos(rootPos + rotatedOffset);
+				model[i].SetYaw(yaw);
 			}
 		}
 		
@@ -151,6 +157,13 @@ public:
 	}
 
 private:
+	void addPart(glm::vec3 offset, glm::vec3 size, glm::vec3 color) {
+		offsets.push_back(offset);
+		model.emplace_back("Object\\cube.obj", rootPos + offset, size, color);
+	}
+
+	glm::vec3 rootPos;
+	std::vector < glm::vec3> offsets;
 	std::vector<Model> model;
 	float speed;
 	ZomKind kind;
