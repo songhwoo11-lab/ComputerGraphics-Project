@@ -69,9 +69,18 @@ class Bullet : public Model {
 public:
 	Bullet(glm::vec3 pos, glm::vec3 dir)
 		: Model("object\\Sphere.obj", pos, glm::vec3(0.05f), glm::vec3(0.7f)), direct{dir}
-	{}
+	{
+		static std::random_device rd;
+		static std::default_random_engine dre{ rd() };
+		static std::uniform_int_distribution rotate{ 0, 20 }, pm{ 0,1 };
+		direct = glm::rotate(glm::mat4(1.0f), glm::radians(1.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(direct, 1.0f);
+		glm::mat4 mat = glm::mat4(1.0f);
+		mat = glm::rotate(mat, glm::radians((pm(dre) ? 1 : -1) * rotate(dre) / 10.f), glm::vec3(0.0f, 1.0f, 0.0f));
+		mat = glm::rotate(mat, glm::radians((pm(dre) ? 1 : -1) * rotate(dre) / 10.f), glm::vec3(1.0f, 0.0f, 0.0f));
+		direct = mat * glm::vec4(direct, 1.0f);
+	}
 	void update() {
-		move(direct);
+		move(direct * 2.f);
 	}
 private:
 	glm::vec3 direct;
@@ -225,6 +234,30 @@ namespace {
 }
 
 namespace {
+	void drawUI(const Shader& shader, float width, float height, float x, float y)
+	{
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glm::vec3 color = glm::vec3(1.0f, 1.0f, 1.0f);
+		GLfloat vertices[] = {
+			x - width, y + height, 0.0f, 0.0f,0.0f,1.0f, 0.0f,0.0f,
+			x - width, y - height, 0.0f, 0.0f,0.0f,1.0f, 1.0f,0.0f,
+			x + width, y - height, 0.0f, 0.0f,0.0f,1.0f, 1.0f,1.0f,
+			x + width, y + height, 0.0f, 0.0f,0.0f,1.0f, 0.0f,1.0f,
+		};
+		GLuint indices[] = {
+			0,1,2,
+			0,2,3,
+		};
+		glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+
+		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(color));
+		glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
+
+		glDrawElements(GL_TRIANGLES, sizeof(indices) / sizeof(GLuint), GL_UNSIGNED_INT, 0);
+	}
+
 	void drawFloor(const Shader& shader, float size = 50.0f) {
 		if (size < 50.f) size = 50.f;
 		static glm::vec3 color = glm::vec3(0.0f, 1.0f, 0.0f);
