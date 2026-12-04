@@ -140,9 +140,11 @@ public:
 			dir = glm::normalize(dir);
 		}
 
+		float attackDist = (kind == ZomKind::Dog) ? 2.5f : 1.8f;
+
 		// 이동 및 공격 상태 판정
 		bool isAttacking = false;
-		if (dist > 3.5f) {
+		if (dist > attackDist) {
 			rootPos += dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
 			attackAngle = 0.0f; // 멀어지면 애니메이션 초기화
 		}
