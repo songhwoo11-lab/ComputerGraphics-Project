@@ -89,6 +89,8 @@ private:
 
 class Zombie {
 public:
+
+	const std::vector<Model>& getParts() const { return model; }
 	enum class ZomKind {Common, Bomber, Dog};
 
 	Zombie(glm::vec3 pos, float moveSpeed = 0.05f, ZomKind zk = ZomKind::Common)
@@ -256,6 +258,7 @@ namespace {
 	glm::vec3 lightVec = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
 
 	Model ak47;
+	Model playerbody;
 	glm::vec3 aniPos = glm::vec3();
 	glm::vec3 pos = glm::vec3(-0.8, -0.6, 1.6);
 	int magazine = 30; // 잔탄 수
@@ -427,6 +430,7 @@ void OpenGL::startPractice()
 	pCamera = std::make_unique<Camera>(Camera(glm::vec3(0.0, 4.0, 0.0)));
 
 	ak47 = Model("Object\\ak47.obj", pCamera->eye + pos, glm::vec3(1.0f));
+	playerbody = Model("Object\\cube.obj", glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(1.5f, 4.0f, 1.5f));
 
 	// 폐건물
 	buildings.emplace_back("Object\\cube.obj", glm::vec3(-45.0f, 15.0f, 60.0f), glm::vec3(16.0f, 30.0f, 16.0f));
@@ -525,6 +529,9 @@ void OpenGL::rendering() {
 void OpenGL::update() {
 	// ak47를 화면에 고정시키기
 	ak47.SetPos(getAk47pos(pCamera->eye));
+
+	playerbody.SetPos(glm::vec3(pCamera->eye.x, pCamera->eye.y - 2.0f, pCamera->eye.z));
+	playerbody.SetYaw(pCamera->yaw);
 }
 
 void OpenGL::Timer(double time)
@@ -554,6 +561,17 @@ void OpenGL::Timer(double time)
 			else if(isColliSupply) {
 				isColliSupply = false;
 				supplyIdx = -1;
+			}
+		}
+
+		for (auto& zombie : zombies) {
+			zombie.update(pCamera->eye);
+
+			for (const auto& part : zombie.getParts()) {
+				if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
+					// 피격 처리
+					break;
+				}
 			}
 		}
 
