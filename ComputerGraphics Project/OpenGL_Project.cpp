@@ -90,7 +90,7 @@ private:
 class Zombie {
 public:
 
-	const std::vector<Model>& getParts() const { return model; }
+	
 	enum class ZomKind {Common, Bomber, Dog};
 
 	Zombie(glm::vec3 pos, float moveSpeed = 0.05f, ZomKind zk = ZomKind::Common)
@@ -201,6 +201,9 @@ public:
 		for (const auto& mesh : model) mesh.draw(shader);
 	}
 
+	const std::vector<Model>& getParts() const { return model; }
+	ZomKind getKind() const { return kind; }
+
 private:
 	void addPart(glm::vec3 offset, glm::vec3 size, glm::vec3 color) {
 		offsets.push_back(offset);
@@ -254,6 +257,11 @@ namespace {
 	double dtime = 1 / fps;
 
 	bool isPerspective = true;
+
+	int playerhp = 100;
+	int maxplayerhp = 100;
+	double lasthittime = 0.0;
+	double hitcooltime = 1.0;
 
 	glm::vec3 lightVec = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
 
@@ -569,14 +577,25 @@ void OpenGL::Timer(double time)
 
 			for (const auto& part : zombie.getParts()) {
 				if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
-					// 피격 처리
+					if (sec - lasthittime >= hitcooltime) {
+						int damage = 10;
+						if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
+						else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
+
+						playerhp -= damage;
+						if (playerhp < 0) playerhp = 0;
+
+						lasthittime = sec;
+						std::cout << "피격! 남은 체력: " << playerhp << '\n';
+
+						if (playerhp == 0) {
+							std::cout << "Game Over\n";
+							glfwSetWindowShouldClose(window, true);
+						}
+					}
 					break;
 				}
 			}
-		}
-
-		for (auto& zombie : zombies) {
-			zombie.update(pCamera->eye);
 		}
 
 		glm::vec3 nextX = pCamera->eye + glm::vec3(moveDelta.x, 0.0f, 0.0f);
