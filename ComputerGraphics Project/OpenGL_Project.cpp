@@ -581,6 +581,36 @@ public:
 	}
 
 	void update(const glm::vec3& targetPos, float deltaTime = 1.0f / 60.0f) {
+		// 좀비 사망 애니메이션 (종류 무관, 뒤로 90도 쓰러짐)
+		if (dying) {
+			deathTimer += deltaTime;
+
+			// 0.6초 동안 90도 뒤로 넘어짐
+			float fallProgress = deathTimer / 0.6f;
+			if (fallProgress > 1.0f) fallProgress = 1.0f;
+
+			float fallPitch = fallProgress * glm::radians(90.0f);
+			glm::mat4 yawRot = glm::rotate(glm::mat4(1.0f), currentYaw, glm::vec3(0.0f, 1.0f, 0.0f));
+			glm::mat4 pitchRot = glm::rotate(glm::mat4(1.0f), fallPitch, glm::vec3(1.0f, 0.0f, 0.0f));
+
+			for (size_t i = 0; i < model.size(); ++i) {
+				// 바닥(y=0) 기준으로 뒤로 넘어지도록 회전 후 월드 위치 적용
+				glm::vec3 fallenOffset = glm::vec3(pitchRot * glm::vec4(offsets[i], 1.0f));
+				glm::vec3 rotatedOffset = glm::vec3(yawRot * glm::vec4(fallenOffset, 1.0f));
+
+				// 바닥에 살짝 묻히지 않도록 y 보정
+				model[i].SetPos(rootPos + rotatedOffset + glm::vec3(0.0f, 0.3f * fallProgress, 0.0f));
+				model[i].SetYaw(currentYaw);
+				model[i].SetPitch(fallPitch);
+				model[i].SetSize(baseSizes[i]);
+			}
+
+			// 넘어진 뒤 0.4초 유지 후(총 1.0초) 제거 완료 처리
+			if (deathTimer >= 1.0f) {
+				deathFinished = true;
+			}
+			return;
+		}
 		if (kind == ZomKind::Bomber && isPrimed) {
 			fuseTimer += deltaTime;
 			float progress = fuseTimer / 0.7f;
@@ -623,6 +653,7 @@ public:
 		}
 
 		float yaw = atan2(-dir.x, -dir.z);
+		currentYaw = yaw;
 		glm::mat4 yawRot = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
 
 		for (size_t i = 0; i < model.size(); ++i) {
@@ -682,10 +713,19 @@ public:
 
 	// 체력 및 체력바 위치 관련 함수
 	void takeDamage(int dmg) {
+		if (dying) return;
 		hp -= dmg;
-		if (hp < 0) hp = 0;
+		if (hp <= 0) {
+			hp = 0;
+			dying = true;
+			attacking = false;
+			isPrimed = false;
+		}
 	}
 	bool isDead() const { return hp <= 0; }
+	bool isDying() const { return dying; }
+	bool isDeathFinished() const { return deathFinished; }
+
 	float getHpRatio() const { return static_cast<float>(hp) / maxhp; }
 	glm::vec3 getHpBarPos() const {
 		float headY = (kind == ZomKind::Dog) ? 3.6f : 5.6f; // 머리 위 높이
@@ -709,6 +749,10 @@ private:
 	bool isPrimed = false;
 	float fuseTimer = 0.0f;
 	bool exploded = false;
+	bool dying = false;
+	float deathTimer = 0.0f;
+	bool deathFinished = false;
+	float currentYaw = 0.0f;
 	ZomKind kind;
 	int hp = 100;
 	int maxhp = 100;
@@ -1188,7 +1232,9 @@ namespace {
 		constexpr float minDist = 3.5f; // 좀비 간 최소 유지 거리
 
 		for (size_t i = 0; i < zombies.size(); ++i) {
+			if (zombies[i].isDying()) continue;
 			for (size_t j = i + 1; j < zombies.size(); ++j) {
+				if (zombies[j].isDying()) continue; 
 				glm::vec3 diff = zombies[i].getPos() - zombies[j].getPos();
 				diff.y = 0.0f;
 				float dist = glm::length(diff);
@@ -1325,7 +1371,9 @@ void OpenGL::rendering() {
 	for (const auto& zombie : zombies) zombie.draw(shader);
 
 	for (const auto& zombie : zombies) {
-		drawZombieHpBar(shader, zombie.getHpBarPos(), pCamera->eye, zombie.getHpRatio());
+		if (!zombie.isDying()) {
+			drawZombieHpBar(shader, zombie.getHpBarPos(), pCamera->eye, zombie.getHpRatio());
+		}
 	}
 
 	ak47Text.BindTexture();
@@ -1431,6 +1479,17 @@ void OpenGL::Timer(double time)
 
 		for (int i = 0; i < zombies.size(); ) {
 			auto& zombie = zombies[i];
+
+				// 사망 애니메이션 재생 및 완료 시 제거
+				if (zombie.isDying()) {
+					zombie.update(zombie.getPos(), 1.0f / 60.0f);
+					if (zombie.isDeathFinished()) {
+						zombies.erase(zombies.begin() + i);
+						continue;
+					}
+					++i;
+					continue;
+				}
 
 			// 플레이어와의 수평 거리 계산
 			glm::vec3 toPlayer = pCamera->eye - zombie.getPos();
@@ -1682,6 +1741,8 @@ void OpenGL::Timer(double time)
 
 				// 좀비 충돌 검사
 				for (int z = 0; z < zombies.size(); ++z) {
+					if (zombies[z].isDying()) continue;
+
 					for (const auto& part : zombies[z].getParts()) {
 						CollisionHit hit = SegmentModelCheck(
 							previousPosition,
@@ -1701,10 +1762,6 @@ void OpenGL::Timer(double time)
 							);
 
 							zombies[z].takeDamage(20);
-
-							if (zombies[z].isDead()) {
-								zombies.erase(zombies.begin() + z);
-							}
 
 							hitZombie = true;
 							break;
