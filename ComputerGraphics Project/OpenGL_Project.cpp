@@ -806,6 +806,9 @@ namespace {
 	int playerInfection = 0;
 	int maxInfection = 100;
 
+	bool isInfectedGameOver = false;
+	double infectedGameOverTime = 0.0;
+
 	enum class InjuryState { Normal, Minor, Severe, Critical };
 	InjuryState playerInjury = InjuryState::Normal;
 	double lastBleedTime = 0.0; // 초당 HP 자동 감소 타이머
@@ -1426,6 +1429,10 @@ void OpenGL::rendering() {
 		font.RenderText(shader, ascii_to_u32("Next Wave Incoming..."), width / 2 - 120, height / 2 + 60, 0.4, glm::vec3(1.0f, 0.8f, 0.2f));
 	}
 
+	if (isInfectedGameOver) {
+		font.RenderText(shader, U"당신은 감염되었습니다! Game over", width / 2.0f - 280.0f, height - 100.0f, 0.6f, glm::vec3(1.0f, 0.0f, 0.0f));
+	}
+
 	glEnable(GL_DEPTH_TEST);
 	glfwSwapBuffers(window);
 }
@@ -1445,6 +1452,24 @@ void OpenGL::Timer(double time)
 	sec = glfwGetTime();
 	if (sec - fir >= time) {
 		fir = sec;
+
+		// 감염으로 게임 오버 후 5초 후 종료
+		if (isInfectedGameOver) {
+			double elapsed = sec - infectedGameOverTime;
+
+			// 1.5초 동안 정면(0도)에서 위쪽(-89도)으로 부드럽게 회전
+			float progress = static_cast<float>(elapsed / 1.5);
+			if (progress > 1.0f) progress = 1.0f;
+
+			// 90도 회전 시 시선 벡터와 Up 벡터가 겹치는(짐벌 락) 현상 방지를 위해 -89도 사용
+			pCamera->pitch = glm::radians(-89.0f) * progress;
+			ak47.SetPitch(pCamera->pitch);
+
+			if (elapsed >= 5.0) {
+				glfwSetWindowShouldClose(window, true);
+			}
+			return;
+		}
 		// 작업 처리	
 
 		auto front = pCamera->getFront();
@@ -1527,8 +1552,9 @@ void OpenGL::Timer(double time)
 					std::cout << "폭발 피격! 현재 감염도: : " << playerInfection << " / 상태: " << getInjuryText() << '\n';
 
 					if (playerInfection >= maxInfection) {
-						std::cout << "Game Over\n";
-						glfwSetWindowShouldClose(window, true);
+						std::cout << "당신은 감염되었습니다! Game over\n";
+						isInfectedGameOver = true;
+						infectedGameOverTime = sec;
 					}
 				}
 
@@ -1561,8 +1587,9 @@ void OpenGL::Timer(double time)
 							std::cout << "피격! 남은 체력: " << playerInfection << " / 상태: " << getInjuryText() << '\n';
 
 							if (playerInfection >= maxInfection) {
-								std::cout << "Game Over\n";
-								glfwSetWindowShouldClose(window, true);
+								std::cout << "당신은 감염되었습니다! Game over\n";
+								isInfectedGameOver = true;
+								infectedGameOverTime = sec;
 							}
 						}
 						break;
@@ -1625,8 +1652,9 @@ void OpenGL::Timer(double time)
 				std::cout << "부상 감염(+" << infectionInc << "%)! 현재 감염도: " << playerInfection << "%\n";
 
 				if (playerInfection >= maxInfection) {
-					std::cout << "Infected! Game Over\n";
-					glfwSetWindowShouldClose(window, true);
+					std::cout << "당신은 감염되었습니다! Game over\n";
+					isInfectedGameOver = true;
+					infectedGameOverTime = sec;
 				}
 			}
 		}
@@ -2014,7 +2042,9 @@ void OpenGL::MouseButtonCallback(GLFWwindow* window, int button, int action, int
 }
 void OpenGL::CursorPosCallback(GLFWwindow* window, double xpos, double ypos) 
 {
-	if (MouseEntered) {
+
+
+	if (MouseEntered && !isInfectedGameOver) {
 		auto dirX = xpos - lastX;
 		auto dirY = ypos - lastY;
 
