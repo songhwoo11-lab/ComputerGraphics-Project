@@ -530,6 +530,56 @@ private:
 	std::vector<glm::vec3> velocities;
 };
 
+bool IsBlockedByBuilding(
+	const glm::vec3& position,
+	const std::vector<Model>& buildings,
+	const std::vector<Model>& camps,
+	float radius
+) {
+	auto intersects = [&](const Model& model) {
+		glm::vec3 diff = position - model.getPos();
+
+		float c = std::cos(-model.getYaw());
+		float s = std::sin(-model.getYaw());
+
+		// 모델 로컬 좌표로 변환
+		float localX = diff.x * c + diff.z * s;
+		float localZ = -diff.x * s + diff.z * c;
+
+		glm::vec3 half = model.getsize() * 0.5f;
+
+		float closestX = glm::clamp(
+			localX,
+			-half.x,
+			half.x
+		);
+
+		float closestZ = glm::clamp(
+			localZ,
+			-half.z,
+			half.z
+		);
+
+		float dx = localX - closestX;
+		float dz = localZ - closestZ;
+
+		return dx * dx + dz * dz <
+			radius * radius;
+		};
+
+	for (const auto& building : buildings) {
+		if (intersects(building))
+			return true;
+	}
+
+	for (const auto& camp : camps) {
+		if (intersects(camp))
+			return true;
+	}
+
+	return false;
+}
+
 class Zombie {
 public:
 	enum class ZomKind {Common, Bomber, Dog};
@@ -580,7 +630,12 @@ public:
 		}
 	}
 
-	void update(const glm::vec3& targetPos, float deltaTime = 1.0f / 60.0f) {
+	void update(
+		const glm::vec3& targetPos,
+		const std::vector<Model>& buildings,
+		const std::vector<Model>& camps,
+		float deltaTime = 1.0f / 60.0f
+	) {
 		// 좀비 사망 애니메이션 (종류 무관, 뒤로 90도 쓰러짐)
 		if (dying) {
 			deathTimer += deltaTime;
@@ -644,12 +699,100 @@ public:
 		// 이동 및 공격 상태 판정
 		attacking = false;
 		if (dist > attackDist) {
-			rootPos += dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
-			attackAngle = 0.0f; // 멀어지면 애니메이션 초기화
+			float moveSpeed =
+				speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
+
+			glm::vec3 moveDirection = dir;
+			glm::vec3 nextPosition =
+				rootPos + moveDirection * moveSpeed;
+
+			// 좀비의 현재 크기에 따른 충돌 반지름
+			float collisionRadius =
+				(kind == ZomKind::Dog) ? 1.5f : 1.2f;
+
+			bool blocked = IsBlockedByBuilding(
+				nextPosition,
+				buildings,
+				camps,
+				collisionRadius
+			);
+
+			if (blocked) {
+				// dir에 대한 좌우 방향
+				glm::vec3 right(
+					dir.z,
+					0.0f,
+					-dir.x
+				);
+
+				if (glm::length(right) > 0.001f)
+					right = glm::normalize(right);
+
+				glm::vec3 leftDirection = -right;
+				glm::vec3 rightDirection = right;
+
+				// 조금 전진하면서 좌우로 우회하도록 구성
+				glm::vec3 leftMoveDirection =
+					glm::normalize(dir * 0.25f + leftDirection * 0.75f);
+
+				glm::vec3 rightMoveDirection =
+					glm::normalize(dir * 0.25f + rightDirection * 0.75f);
+
+				glm::vec3 leftPosition =
+					rootPos + leftMoveDirection * moveSpeed;
+
+				glm::vec3 rightPosition =
+					rootPos + rightMoveDirection * moveSpeed;
+
+				bool leftBlocked = IsBlockedByBuilding(
+					leftPosition,
+					buildings,
+					camps,
+					collisionRadius
+				);
+
+				bool rightBlocked = IsBlockedByBuilding(
+					rightPosition,
+					buildings,
+					camps,
+					collisionRadius
+				);
+
+				if (!leftBlocked && rightBlocked) {
+					moveDirection = leftMoveDirection;
+				}
+				else if (leftBlocked && !rightBlocked) {
+					moveDirection = rightMoveDirection;
+				}
+				else if (!leftBlocked && !rightBlocked) {
+					// 플레이어에게 더 가까워지는 방향 선택
+					float leftDistance = glm::length(
+						targetPos -
+						(rootPos + leftMoveDirection * moveSpeed)
+					);
+
+					float rightDistance = glm::length(
+						targetPos -
+						(rootPos + rightMoveDirection * moveSpeed)
+					);
+
+					if (leftDistance < rightDistance)
+						moveDirection = leftMoveDirection;
+					else
+						moveDirection = rightMoveDirection;
+				}
+				else {
+					// 좌우 모두 막혔으면 이번 프레임은 정지
+					moveDirection = glm::vec3(0.0f);
+				}
+			}
+
+			rootPos += moveDirection * moveSpeed;
+			attackAngle = 0.0f;
 		}
 		else {
 			attacking = true;
-			attackAngle += 0.15f; // 공격 속도 (값이 클수록 빠름)
+			attackAngle += 0.15f;
 		}
 
 		float yaw = atan2(-dir.x, -dir.z);
@@ -1560,7 +1703,9 @@ void OpenGL::Timer(double time)
 
 				// 사망 애니메이션 재생 및 완료 시 제거
 				if (zombie.isDying()) {
-					zombie.update(zombie.getPos(), 1.0f / 60.0f);
+					zombie.update(zombie.getPos(),
+						buildings,
+						camps);
 					if (zombie.isDeathFinished()) {
 						zombies.erase(zombies.begin() + i);
 						continue;
@@ -1589,7 +1734,9 @@ void OpenGL::Timer(double time)
 				targetPos = getClosestCampPoint(zombie.getPos(), camps[0]);
 			}
 
-			zombie.update(targetPos, 1.0f / 60.0f);
+			zombie.update(targetPos, 
+				buildings,
+				camps);
 
 			// 0.7초 경과 후 폭발 처리
 			if (zombie.hasExploded()) {
