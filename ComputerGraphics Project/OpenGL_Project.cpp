@@ -90,7 +90,11 @@ private:
 
 class ImpactEffect {
 public:
-	ImpactEffect(glm::vec3 position, bool hitZombie)
+	ImpactEffect(
+		glm::vec3 position,
+		glm::vec3 surfaceNormal,
+		bool hitZombie
+	)
 		: center{ position },
 		age{ 0.0f },
 		lifetime{ hitZombie ? 0.28f : 0.20f },
@@ -121,14 +125,23 @@ public:
 		for (int i = 0; i < sparkCount; ++i) {
 			glm::vec3 direction(
 				random(generator),
-				std::abs(random(generator)) + 0.2f,
+				random(generator),
 				random(generator)
 			);
 
 			if (glm::length(direction) < 0.01f)
-				direction = glm::vec3(0.0f, 1.0f, 0.0f);
+				direction = surfaceNormal;
 
 			direction = glm::normalize(direction);
+
+			// 충돌면 안쪽으로 들어가지 않도록 보정
+			if (glm::dot(direction, surfaceNormal) < 0.0f)
+				direction = -direction;
+
+			// 충돌면 법선 방향으로 튀는 성질 강화
+			direction = glm::normalize(
+				direction * 0.65f + surfaceNormal * 0.85f
+			);
 
 			float speed = hitZombie ? 3.0f : 4.0f;
 
@@ -141,12 +154,14 @@ public:
 
 			velocities.push_back(direction * speed);
 
-			// 큐브의 긴 방향을 이동 방향으로 회전
+
 			float yaw = atan2(direction.x, direction.z);
+
 			float horizontalLength = std::sqrt(
 				direction.x * direction.x +
 				direction.z * direction.z
 			);
+
 			float pitch = atan2(direction.y, horizontalLength);
 
 			sparks.back().SetYaw(yaw);
@@ -201,6 +216,110 @@ private:
 	std::vector<Model> sparks;
 	std::vector<glm::vec3> velocities;
 };
+
+struct CollisionHit {
+	bool hit = false;
+	glm::vec3 position{};
+	glm::vec3 normal{};
+};
+
+CollisionHit SegmentModelCheck(
+	const glm::vec3& start,
+	const glm::vec3& end,
+	const Model& model
+) {
+	CollisionHit result;
+
+	glm::vec3 center = model.getPos();
+	glm::vec3 half = model.getsize() * 0.5f;
+
+	// 월드 좌표를 모델 로컬 좌표로 변환
+	glm::mat4 inverseRotation = glm::rotate(
+		glm::mat4(1.0f),
+		-model.getYaw(),
+		glm::vec3(0.0f, 1.0f, 0.0f)
+	);
+
+	glm::vec3 localStart =
+		glm::vec3(inverseRotation * glm::vec4(start - center, 1.0f));
+
+	glm::vec3 localEnd =
+		glm::vec3(inverseRotation * glm::vec4(end - center, 1.0f));
+
+	glm::vec3 direction = localEnd - localStart;
+
+	float tMin = 0.0f;
+	float tMax = 1.0f;
+
+	glm::vec3 localNormal(0.0f);
+	const float epsilon = 0.00001f;
+
+	for (int axis = 0; axis < 3; ++axis) {
+		float origin = localStart[axis];
+		float delta = direction[axis];
+
+		float minValue = -half[axis];
+		float maxValue = half[axis];
+
+		if (std::abs(delta) < epsilon) {
+			if (origin < minValue || origin > maxValue)
+				return result;
+
+			continue;
+		}
+
+		float t1 = (minValue - origin) / delta;
+		float t2 = (maxValue - origin) / delta;
+
+		glm::vec3 enteringNormal(0.0f);
+
+		if (axis == 0) {
+			enteringNormal.x = delta > 0.0f ? -1.0f : 1.0f;
+		}
+		else if (axis == 1) {
+			enteringNormal.y = delta > 0.0f ? -1.0f : 1.0f;
+		}
+		else {
+			enteringNormal.z = delta > 0.0f ? -1.0f : 1.0f;
+		}
+
+		if (t1 > t2)
+			std::swap(t1, t2);
+
+		if (t1 > tMin) {
+			tMin = t1;
+			localNormal = enteringNormal;
+		}
+
+		tMax = std::min(tMax, t2);
+
+		if (tMin > tMax)
+			return result;
+	}
+
+	// 충돌 지점 계산
+	glm::vec3 localHitPosition =
+		localStart + direction * tMin;
+
+	glm::mat4 rotation = glm::rotate(
+		glm::mat4(1.0f),
+		model.getYaw(),
+		glm::vec3(0.0f, 1.0f, 0.0f)
+	);
+
+	result.position =
+		center + glm::vec3(
+			rotation * glm::vec4(localHitPosition, 1.0f)
+		);
+
+	// 로컬 법선을 월드 법선으로 변환
+	result.normal = glm::normalize(
+		glm::vec3(rotation * glm::vec4(localNormal, 0.0f))
+	);
+
+	result.hit = true;
+	return result;
+}
 
 class Zombie {
 public:
@@ -855,51 +974,98 @@ void OpenGL::Timer(double time)
 			}
 		}
 		if (bullets.size() > 0) {
-
 			for (int i = 0; i < bullets.size(); ++i) {
+				glm::vec3 previousPosition = bullets[i].getPos();
+
 				bullets[i].update();
-				glm::vec3 pos = bullets[i].getPos();
-				// 총알과 좀비 충돌 검사 ---
+
+				glm::vec3 currentPosition = bullets[i].getPos();
+
 				bool hitZombie = false;
+				bool hitBuilding = false;
+
+				// 좀비 충돌 검사
 				for (int z = 0; z < zombies.size(); ++z) {
 					for (const auto& part : zombies[z].getParts()) {
-						if (CollidModelCheck(pos, part, 0.5f)) {
-							impactEffects.emplace_back(pos, true);
+						CollisionHit hit = SegmentModelCheck(
+							previousPosition,
+							currentPosition,
+							part
+						);
 
-							zombies[z].takeDamage(20); // 총알 1발당 20
+						if (hit.hit) {
+							// 표면에서 약간 바깥쪽에 이펙트 표시
+							glm::vec3 effectPosition =
+								hit.position + hit.normal * 0.03f;
+
+							impactEffects.emplace_back(
+								effectPosition,
+								hit.normal,
+								true
+							);
+
+							zombies[z].takeDamage(20);
+
 							if (zombies[z].isDead()) {
 								zombies.erase(zombies.begin() + z);
 							}
+
 							hitZombie = true;
 							break;
 						}
 					}
-					if (hitZombie) break;
+
+					if (hitZombie)
+						break;
 				}
+
 				if (hitZombie) {
 					bullets.erase(bullets.begin() + i--);
 					continue;
 				}
-				if (abs(pos.x) >= 1024.f or
-					abs(pos.y) >= 100.f or
-					abs(pos.z) >= 1024.f) {
-					bullets.erase(bullets.begin() + i--);
-				}
 
-				bool hitBuilding = false;
-
+				// 건물 충돌 검사
 				for (const auto& building : buildings) {
-					if (CollidModelCheck(pos, building, 0.5f)) {
-						impactEffects.emplace_back(pos, false);
+					CollisionHit hit = SegmentModelCheck(
+						previousPosition,
+						currentPosition,
+						building
+					);
+
+					if (hit.hit) {
+						glm::vec3 effectPosition =
+							hit.position + hit.normal * 0.03f;
+
+						impactEffects.emplace_back(
+							effectPosition,
+							hit.normal,
+							false
+						);
+
 						hitBuilding = true;
 						break;
 					}
 				}
 
+				// 캠프도 건물과 동일하게 처리
 				if (!hitBuilding) {
 					for (const auto& camp : camps) {
-						if (CollidModelCheck(pos, camp, 0.5f)) {
-							impactEffects.emplace_back(pos, false);
+						CollisionHit hit = SegmentModelCheck(
+							previousPosition,
+							currentPosition,
+							camp
+						);
+
+						if (hit.hit) {
+							glm::vec3 effectPosition =
+								hit.position + hit.normal * 0.03f;
+
+							impactEffects.emplace_back(
+								effectPosition,
+								hit.normal,
+								false
+							);
+
 							hitBuilding = true;
 							break;
 						}
@@ -910,9 +1076,15 @@ void OpenGL::Timer(double time)
 					bullets.erase(bullets.begin() + i--);
 					continue;
 				}
+
+				// 맵 밖으로 나간 총알 제거
+				if (std::abs(currentPosition.x) >= 1024.0f ||
+					std::abs(currentPosition.y) >= 100.0f ||
+					std::abs(currentPosition.z) >= 1024.0f) {
+					bullets.erase(bullets.begin() + i--);
+					continue;
+				}
 			}
-
-
 		}
 		if (reload) {
 			if (sec - reloadFirstTime >= reloadTime) {
