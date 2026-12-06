@@ -37,6 +37,7 @@ public:
 	void SetPos(glm::vec3 pos) { center = pos; }
 
 	glm::vec3 getsize() const { return size; }
+	void SetSize(glm::vec3 newSize) { size = newSize; }
 
 	void rotatePitch(GLfloat delta) { pitch += delta; }
 	GLfloat getPitch() const { return pitch; }
@@ -85,6 +86,120 @@ public:
 private:
 	glm::vec3 direct;
 
+};
+
+class ImpactEffect {
+public:
+	ImpactEffect(glm::vec3 position, bool hitZombie)
+		: center{ position },
+		age{ 0.0f },
+		lifetime{ hitZombie ? 0.28f : 0.20f },
+		zombieEffect{ hitZombie },
+		flash{
+			"object\\Sphere.obj",
+			position,
+			hitZombie
+				? glm::vec3(0.35f)
+				: glm::vec3(0.30f),
+			hitZombie
+				? glm::vec3(1.0f, 0.03f, 0.01f)
+				: glm::vec3(1.0f, 0.25f, 0.01f)
+		}
+	{
+		static std::random_device rd;
+		static std::mt19937 generator(rd());
+
+		std::uniform_real_distribution<float> random(-1.0f, 1.0f);
+
+		glm::vec3 sparkColor =
+			hitZombie
+			? glm::vec3(1.0f, 0.05f, 0.01f)
+			: glm::vec3(1.0f, 0.65f, 0.03f);
+
+		const int sparkCount = hitZombie ? 8 : 6;
+
+		for (int i = 0; i < sparkCount; ++i) {
+			glm::vec3 direction(
+				random(generator),
+				std::abs(random(generator)) + 0.2f,
+				random(generator)
+			);
+
+			if (glm::length(direction) < 0.01f)
+				direction = glm::vec3(0.0f, 1.0f, 0.0f);
+
+			direction = glm::normalize(direction);
+
+			float speed = hitZombie ? 3.0f : 4.0f;
+
+			sparks.emplace_back(
+				"object\\cube.obj",
+				position,
+				glm::vec3(0.06f, 0.06f, 0.35f),
+				sparkColor
+			);
+
+			velocities.push_back(direction * speed);
+
+			// 큐브의 긴 방향을 이동 방향으로 회전
+			float yaw = atan2(direction.x, direction.z);
+			float horizontalLength = std::sqrt(
+				direction.x * direction.x +
+				direction.z * direction.z
+			);
+			float pitch = atan2(direction.y, horizontalLength);
+
+			sparks.back().SetYaw(yaw);
+			sparks.back().SetPitch(-pitch);
+		}
+	}
+
+	void update(float deltaTime) {
+		age += deltaTime;
+
+		float ratio = 1.0f - age / lifetime;
+		if (ratio < 0.0f)
+			ratio = 0.0f;
+
+		// 중앙 불꽃은 빠르게 축소
+		float flashSize = (zombieEffect ? 0.35f : 0.30f) * ratio;
+		flash.SetSize(glm::vec3(flashSize));
+		flash.SetPos(center);
+
+		for (size_t i = 0; i < sparks.size(); ++i) {
+			// 중력 적용
+			velocities[i].y -= 9.8f * deltaTime;
+
+			sparks[i].move(velocities[i] * deltaTime);
+
+			// 스파크도 시간이 지나면 짧아짐
+			float sparkLength = 0.35f * ratio;
+			sparks[i].SetSize(
+				glm::vec3(0.06f, 0.06f, sparkLength)
+			);
+		}
+	}
+
+	void draw(const Shader& shader) const {
+		flash.draw(shader);
+
+		for (const auto& spark : sparks)
+			spark.draw(shader);
+	}
+
+	bool isDead() const {
+		return age >= lifetime;
+	}
+
+private:
+	glm::vec3 center;
+	float age;
+	float lifetime;
+	bool zombieEffect;
+
+	Model flash;
+	std::vector<Model> sparks;
+	std::vector<glm::vec3> velocities;
 };
 
 class Zombie {
@@ -319,6 +434,8 @@ namespace {
 
 	bool isColliSupply = false;
 	int supplyIdx = -1;
+
+	std::vector<ImpactEffect> impactEffects;
 }
 
 namespace {
@@ -601,6 +718,8 @@ void OpenGL::rendering() {
 	bulletText.BindTexture();
 	for (const auto& bullet : bullets) bullet.draw(shader);
 
+	for (const auto& effect : impactEffects) effect.draw(shader);
+
 	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "ourTexture"), 0);
 
 	glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "projection"), 1, GL_FALSE, glm::value_ptr(ortho));
@@ -709,6 +828,23 @@ void OpenGL::Timer(double time)
 				if (aniPos.z >= 0.0f) aniPos = glm::vec3();
 			}
 		}
+
+		// 이펙트 위치 처리
+		for (auto& effect : impactEffects) {
+			effect.update(1.0f / 60.0f);
+		}
+
+		impactEffects.erase(
+			std::remove_if(
+				impactEffects.begin(),
+				impactEffects.end(),
+				[](const ImpactEffect& effect) {
+					return effect.isDead();
+				}
+			),
+			impactEffects.end()
+		);
+
 		if (isJump) {
 			pCamera->eye += glm::vec3(0.0f, glm::cos(delta), 0.0f);
 			delta += glm::radians(5.0f);
@@ -728,6 +864,8 @@ void OpenGL::Timer(double time)
 				for (int z = 0; z < zombies.size(); ++z) {
 					for (const auto& part : zombies[z].getParts()) {
 						if (CollidModelCheck(pos, part, 0.5f)) {
+							impactEffects.emplace_back(pos, true);
+
 							zombies[z].takeDamage(20); // 총알 1발당 20
 							if (zombies[z].isDead()) {
 								zombies.erase(zombies.begin() + z);
@@ -747,7 +885,34 @@ void OpenGL::Timer(double time)
 					abs(pos.z) >= 1024.f) {
 					bullets.erase(bullets.begin() + i--);
 				}
+
+				bool hitBuilding = false;
+
+				for (const auto& building : buildings) {
+					if (CollidModelCheck(pos, building, 0.5f)) {
+						impactEffects.emplace_back(pos, false);
+						hitBuilding = true;
+						break;
+					}
+				}
+
+				if (!hitBuilding) {
+					for (const auto& camp : camps) {
+						if (CollidModelCheck(pos, camp, 0.5f)) {
+							impactEffects.emplace_back(pos, false);
+							hitBuilding = true;
+							break;
+						}
+					}
+				}
+
+				if (hitBuilding) {
+					bullets.erase(bullets.begin() + i--);
+					continue;
+				}
 			}
+
+
 		}
 		if (reload) {
 			if (sec - reloadFirstTime >= reloadTime) {
@@ -763,6 +928,9 @@ void OpenGL::Timer(double time)
 				}
 			}
 		}
+
+		
+
 		// std::cout << "(" << pCamera->eye.x << ", " << pCamera->eye.y << ", " << pCamera->eye.z << ")\n";
 	}
 }
