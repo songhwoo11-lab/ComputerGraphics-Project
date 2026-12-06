@@ -68,16 +68,17 @@ private:
 
 class Bullet : public Model {
 public:
-	Bullet(glm::vec3 pos, glm::vec3 dir)
+	Bullet(glm::vec3 pos, glm::vec3 dir, bool isAimed)
 		: Model("object\\Sphere.obj", pos, glm::vec3(0.05f), glm::vec3(0.7f)), direct{dir}
 	{
+
+		direct = glm::rotate(glm::mat4(1.0f), glm::radians(1.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(direct, 1.0f);
 		static std::random_device rd;
 		static std::default_random_engine dre{ rd() };
 		static std::uniform_int_distribution rotate{ 0, 20 }, pm{ 0,1 };
-		direct = glm::rotate(glm::mat4(1.0f), glm::radians(1.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(direct, 1.0f);
 		glm::mat4 mat = glm::mat4(1.0f);
-		mat = glm::rotate(mat, glm::radians((pm(dre) ? 1 : -1) * rotate(dre) / 10.f), glm::vec3(0.0f, 1.0f, 0.0f));
-		mat = glm::rotate(mat, glm::radians((pm(dre) ? 1 : -1) * rotate(dre) / 10.f), glm::vec3(1.0f, 0.0f, 0.0f));
+		mat = glm::rotate(mat, glm::radians((pm(dre) ? 1 : -1) * rotate(dre) / (isAimed ? 100.f : 10.f)), glm::vec3(0.0f, 1.0f, 0.0f));
+		mat = glm::rotate(mat, glm::radians((pm(dre) ? 1 : -1) * rotate(dre) / (isAimed ? 100.f : 10.f)), glm::vec3(1.0f, 0.0f, 0.0f));
 		direct = mat * glm::vec4(direct, 1.0f);
 	}
 	void update() {
@@ -657,6 +658,7 @@ namespace {
 	glm::vec3 pos = glm::vec3(-0.8, -0.6, 1.6);
 	int magazine = 30; // 잔탄 수
 	int totalMagazine = 180; // 남은 탄환 수
+	bool isAimed = false; // 조준(우클릭을 누르고 있으면 조준 상태가 되어 탄착군이 모아지도록 함)
 
 	// 마우스 커서 움직임
 	bool MouseEntered = false;
@@ -1071,7 +1073,7 @@ void OpenGL::Timer(double time)
 
 			glm::vec3 fireDirection = glm::normalize(pCamera->getFront());
 
-			bullets.emplace_back(muzzlePosition, fireDirection);
+			bullets.emplace_back(muzzlePosition, fireDirection, isAimed);
 			muzzleFlashes.emplace_back(muzzlePosition,fireDirection);
 		}
 		else {
@@ -1403,6 +1405,11 @@ void OpenGL::MouseButtonCallback(GLFWwindow* window, int button, int action, int
 			shooting = false;
 		}
 		break;
+	case GLFW_MOUSE_BUTTON_RIGHT:
+		if (action == GLFW_PRESS)
+			isAimed = true;
+		else
+			isAimed = false;
 	}
 }
 void OpenGL::CursorPosCallback(GLFWwindow* window, double xpos, double ypos) 
