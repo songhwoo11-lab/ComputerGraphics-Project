@@ -672,6 +672,8 @@ public:
 	ZomKind getKind() const { return kind; }
 	glm::vec3 getPos() const { return rootPos; }
 	bool isAttacking() const { return attacking; }
+	// 좀비간 겹침방지
+	void addPos(const glm::vec3& delta) { rootPos += delta; }
 
 	// 폭파 좀비 점화/폭발 상태 함수
 	void startFuse() { isPrimed = true; }
@@ -764,6 +766,30 @@ namespace {
 	InjuryState playerInjury = InjuryState::Normal;
 	double lastBleedTime = 0.0; // 초당 HP 자동 감소 타이머
 	int injuryTreatCount = 1;
+
+	// 웨이브 시스템(8웨이브)
+	struct WaveInfo {
+		int common;
+		int bomber;
+		int dog;
+	};
+
+	constexpr int MAX_WAVE = 8;
+	const WaveInfo waveTable[MAX_WAVE] = {
+		{  4,  3, 1 }, // Wave 1
+		{  6,  4, 2 }, // Wave 2
+		{  8,  5, 3 }, // Wave 3
+		{  9,  6, 4 }, // Wave 4
+		{ 10,  7, 4 }, // Wave 5
+		{ 12,  9, 6 }, // Wave 6
+		{ 13, 10, 7 }, // Wave 7
+		{ 15, 12, 7 }, // Wave 8
+	};
+
+	int currentWave = 1;
+	bool waitingNextWave = false;
+	double waveClearTime = 0.0;
+	constexpr double waveInterval = 3.0; // 웨이브 클리어 후 다음 웨이브까지 대기 시간(초)
 
 	int baseHP = 100;
 	int maxBaseHP = 100;
@@ -1112,6 +1138,71 @@ namespace {
 		default:                    return "Normal";
 		}
 	}
+
+	// 웨이브 별 좀비 스폰
+	void spawnWave(int wave) {
+		if (wave < 1 || wave > MAX_WAVE) return;
+
+		static std::random_device rd;
+		static std::mt19937 gen(rd());
+		// 기존 출발 위치(z = 150~170) 주변 구역
+		std::uniform_real_distribution<float> distX(-45.0f, 45.0f);
+		std::uniform_real_distribution<float> distZ(145.0f, 195.0f);
+
+		auto findNonOverlappingPos = [&]() -> glm::vec3 {
+			constexpr float minSpawnDist = 5.5f;
+			for (int attempt = 0; attempt < 50; ++attempt) {
+				glm::vec3 candidate(distX(gen), 2.5f, distZ(gen));
+				bool overlap = false;
+
+				for (const auto& z : zombies) {
+					glm::vec3 diff = candidate - z.getPos();
+					diff.y = 0.0f;
+					if (glm::length(diff) < minSpawnDist) {
+						overlap = true;
+						break;
+					}
+				}
+				if (!overlap) return candidate;
+			}
+			// 50회 시도 후 자리가 없으면 약간 더 뒤쪽에 배치
+			return glm::vec3(distX(gen), 2.5f, 200.0f);
+			};
+
+		const WaveInfo& info = waveTable[wave - 1];
+
+		for (int i = 0; i < info.common; ++i)
+			zombies.emplace_back(findNonOverlappingPos(), 0.05f, Zombie::ZomKind::Common);
+
+		for (int i = 0; i < info.bomber; ++i)
+			zombies.emplace_back(findNonOverlappingPos(), 0.04f, Zombie::ZomKind::Bomber);
+
+		for (int i = 0; i < info.dog; ++i)
+			zombies.emplace_back(findNonOverlappingPos(), 0.06f, Zombie::ZomKind::Dog);
+
+		std::cout << "=== Wave " << wave << " 시작! (총 " << zombies.size() << "마리) ===\n";
+	}
+
+	// 이동 중 좀비끼리 겹치지 않도록 밀어내기
+	void separateZombies() {
+		constexpr float minDist = 3.5f; // 좀비 간 최소 유지 거리
+
+		for (size_t i = 0; i < zombies.size(); ++i) {
+			for (size_t j = i + 1; j < zombies.size(); ++j) {
+				glm::vec3 diff = zombies[i].getPos() - zombies[j].getPos();
+				diff.y = 0.0f;
+				float dist = glm::length(diff);
+
+				if (dist < minDist) {
+					glm::vec3 pushDir = (dist > 0.001f) ? (diff / dist) : glm::vec3(1.0f, 0.0f, 0.0f);
+					float pushAmount = (minDist - dist) * 0.5f;
+
+					zombies[i].addPos(pushDir * pushAmount);
+					zombies[j].addPos(-pushDir * pushAmount);
+				}
+			}
+		}
+	}
 }
 
 void OpenGL::SetBuffer()
@@ -1181,10 +1272,9 @@ void OpenGL::startPractice()
 	camps.emplace_back("Object\\cube.obj", glm::vec3(0.0f, 18.0f, -30.0f), glm::vec3(180.0f, 36.0f, 25.0f));
 	camps.back().SetYaw(glm::radians(0.0f));
 
-	// 좀비
-	zombies.emplace_back(glm::vec3(0.0f, 2.5f, 150.0f), 0.05f, Zombie::ZomKind::Common);
-	zombies.emplace_back(glm::vec3(-12.0f, 2.5f, 160.0f), 0.04f, Zombie::ZomKind::Bomber);
-	zombies.emplace_back(glm::vec3(12.0f, 2.5f, 170.0f), 0.06f, Zombie::ZomKind::Dog);
+	// 웨이브
+	currentWave = 1;
+	spawnWave(currentWave);
 
 	// 보급품
 	supplies.emplace_back(glm::vec3(10.0f, 40.f, 10.f), glm::vec3(0.0f, -0.1f, 0.0f));
@@ -1282,6 +1372,11 @@ void OpenGL::rendering() {
 	glm::vec3 statusColor = (playerInjury == InjuryState::Normal) ? glm::vec3(0.2f, 1.0f, 0.2f) : glm::vec3(1.0f, 0.2f, 0.2f);
 	font.RenderText(shader, ascii_to_u32("Infection: " + std::to_string(playerInfection) + "%"), 0, 145, 0.4, glm::vec3(1.0f, 1.0f, 1.0f));
 	font.RenderText(shader, ascii_to_u32("Status: " + getInjuryText() + " | Heal[2]: " + std::to_string(injuryTreatCount)), 0, 180, 0.35, statusColor);
+
+	font.RenderText(shader, ascii_to_u32("Wave: " + std::to_string(currentWave) + "/" + std::to_string(MAX_WAVE) + " (Zombies: " + std::to_string(zombies.size()) + ")"), 0, 215, 0.35, glm::vec3(1.0f, 1.0f, 0.2f));
+	if (waitingNextWave) {
+		font.RenderText(shader, ascii_to_u32("Next Wave Incoming..."), width / 2 - 120, height / 2 + 60, 0.4, glm::vec3(1.0f, 0.8f, 0.2f));
+	}
 
 	glEnable(GL_DEPTH_TEST);
 	glfwSwapBuffers(window);
@@ -1394,9 +1489,9 @@ void OpenGL::Timer(double time)
 					if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
 						if (sec - lasthittime >= hitcooltime) {
 							int infectionAdd = 10;
-							int damage = 10;
-							if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
-							else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
+	
+							if (zombie.getKind() == Zombie::ZomKind::Dog) infectionAdd = 15;
+							else if (zombie.getKind() == Zombie::ZomKind::Bomber) infectionAdd = 30;
 
 							playerInfection += infectionAdd;
 							if (playerInfection > maxInfection) playerInfection = maxInfection;
@@ -1434,6 +1529,26 @@ void OpenGL::Timer(double time)
 				}
 			}
 			++i;
+		}
+
+		separateZombies();
+
+		// 웨이브 클리어 및 다음 웨이브 진행
+		if (zombies.empty()) {
+			if (currentWave >= MAX_WAVE) {
+				std::cout << "All Waves Clear! 요원 구출 성공!\n";
+				glfwSetWindowShouldClose(window, true);
+			}
+			else if (!waitingNextWave) {
+				waitingNextWave = true;
+				waveClearTime = sec;
+				std::cout << "Wave " << currentWave << " 클리어! 3초 후 다음 웨이브 시작...\n";
+			}
+			else if (sec - waveClearTime >= waveInterval) {
+				waitingNextWave = false;
+				currentWave++;
+				spawnWave(currentWave);
+			}
 		}
 
 		if (playerInjury != InjuryState::Normal) {
