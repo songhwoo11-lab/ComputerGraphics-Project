@@ -2193,8 +2193,8 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				break;
 			case Supply::Kind::CampHealth:
 				campRepairCount++;
-				// 캠프 수리 키트 획득
-				std::cout << "캠프 수리 키트 획득! 보유량: " << campRepairCount << '\n';
+				// 감염 치료 키트 획득
+				std::cout << "감염 치료 키트 획득! 보유량: " << campRepairCount << '\n';
 				break;
 			case Supply::Kind::InjuryTreatment:
 				injuryTreatCount++;
@@ -2213,8 +2213,8 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			if (action == GLFW_PRESS) {
 				if (campRepairCount > 0) {
 					campRepairCount--;
-					baseHP = std::min(maxBaseHP, baseHP + 30);
-					std::cout << "캠프 수리! 현재 내구도: " << baseHP << " / 남은 수리 키트: " << campRepairCount << '\n';
+					playerInfection = std::max(0, playerInfection - 30);
+					std::cout << "감염도 회복! 현재 감염도: " << playerInfection << "% / 남은 치료 키트: " << campRepairCount << '\n';
 				}
 			}
 			break;
