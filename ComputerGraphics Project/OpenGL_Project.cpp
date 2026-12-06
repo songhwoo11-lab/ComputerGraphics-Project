@@ -757,8 +757,8 @@ namespace {
 
 	bool isPerspective = true;
 
-	int playerhp = 100;
-	int maxplayerhp = 100;
+	int playerInfection = 0;
+	int maxInfection = 100;
 
 	enum class InjuryState { Normal, Minor, Severe, Critical };
 	InjuryState playerInjury = InjuryState::Normal;
@@ -1278,9 +1278,9 @@ void OpenGL::rendering() {
 	if(isColliSupply)font.RenderText(shader, ascii_to_u32("Press F to interact supply"), width / 2 - 80, 200, 0.2, glm::vec3(0.2f, 0.2f, 1.0f));
 	font.RenderText(shader, ascii_to_u32("ammo: " + std::to_string(magazine)+ "/"+std::to_string(totalMagazine)), 0, 0, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
 
-	// 플레이어 hp, 부상 상태, 부상 치료 템 UI
+	// 플레이어 감염도, 부상 상태, 부상 치료 템 UI
 	glm::vec3 statusColor = (playerInjury == InjuryState::Normal) ? glm::vec3(0.2f, 1.0f, 0.2f) : glm::vec3(1.0f, 0.2f, 0.2f);
-	font.RenderText(shader, ascii_to_u32("HP: " + std::to_string(playerhp) + "/" + std::to_string(maxplayerhp)), 0, 145, 0.4, glm::vec3(1.0f, 1.0f, 1.0f));
+	font.RenderText(shader, ascii_to_u32("Infection: " + std::to_string(playerInfection) + "%"), 0, 145, 0.4, glm::vec3(1.0f, 1.0f, 1.0f));
 	font.RenderText(shader, ascii_to_u32("Status: " + getInjuryText() + " | Heal[2]: " + std::to_string(injuryTreatCount)), 0, 180, 0.35, statusColor);
 
 	glEnable(GL_DEPTH_TEST);
@@ -1366,13 +1366,13 @@ void OpenGL::Timer(double time)
 
 				// 폭발 시 플레이어가 폭파 사거리 안에 있으면 대미지 + 부상 적용
 				if (distToPlayer <= bomberExplosionRange) {
-					playerhp -= 30;
-					if (playerhp < 0) playerhp = 0;
+					playerInfection += 30;
+					if (playerInfection > maxInfection) playerInfection = maxInfection;
 
 					applyZombieInjury(Zombie::ZomKind::Bomber);
-					std::cout << "폭발 피격! 남은 체력: " << playerhp << " / 상태: " << getInjuryText() << '\n';
+					std::cout << "폭발 피격! 현재 감염도: : " << playerInfection << " / 상태: " << getInjuryText() << '\n';
 
-					if (playerhp == 0) {
+					if (playerInfection >= maxInfection) {
 						std::cout << "Game Over\n";
 						glfwSetWindowShouldClose(window, true);
 					}
@@ -1393,19 +1393,20 @@ void OpenGL::Timer(double time)
 				for (const auto& part : zombie.getParts()) {
 					if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
 						if (sec - lasthittime >= hitcooltime) {
+							int infectionAdd = 10;
 							int damage = 10;
 							if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
 							else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
 
-							playerhp -= damage;
-							if (playerhp < 0) playerhp = 0;
+							playerInfection += infectionAdd;
+							if (playerInfection > maxInfection) playerInfection = maxInfection;
 
 							applyZombieInjury(zombie.getKind());
 
 							lasthittime = sec;
-							std::cout << "피격! 남은 체력: " << playerhp << " / 상태: " << getInjuryText() << '\n';
+							std::cout << "피격! 남은 체력: " << playerInfection << " / 상태: " << getInjuryText() << '\n';
 
-							if (playerhp == 0) {
+							if (playerInfection >= maxInfection) {
 								std::cout << "Game Over\n";
 								glfwSetWindowShouldClose(window, true);
 							}
@@ -1439,18 +1440,18 @@ void OpenGL::Timer(double time)
 			if (sec - lastBleedTime >= 1.0) {
 				lastBleedTime = sec;
 
-				int bleedDmg = 0;
-				if (playerInjury == InjuryState::Minor) bleedDmg = 1;
-				else if (playerInjury == InjuryState::Severe) bleedDmg = 3;
-				else if (playerInjury == InjuryState::Critical) bleedDmg = 5;
+				int infectionInc = 0;
+				if (playerInjury == InjuryState::Minor) infectionInc = 1;
+				else if (playerInjury == InjuryState::Severe) infectionInc = 3;
+				else if (playerInjury == InjuryState::Critical) infectionInc = 5;
 
-				playerhp -= bleedDmg;
-				if (playerhp < 0) playerhp = 0;
+				playerInfection += infectionInc;
+				if (playerInfection > maxInfection) playerInfection = maxInfection;
 
-				std::cout << "부상 출혈(-" << bleedDmg << ")! 남은 체력: " << playerhp << '\n';
+				std::cout << "부상 감염(+" << infectionInc << "%)! 현재 감염도: " << playerInfection << "%\n";
 
-				if (playerhp == 0) {
-					std::cout << "Game Over\n";
+				if (playerInfection >= maxInfection) {
+					std::cout << "Infected! Game Over\n";
 					glfwSetWindowShouldClose(window, true);
 				}
 			}
