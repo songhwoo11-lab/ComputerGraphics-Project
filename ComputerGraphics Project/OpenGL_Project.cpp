@@ -845,6 +845,7 @@ namespace {
 	double hitcooltime = 1.0;
 
 	double lastBaseHitTime = 0.0;
+	double lastZombieAmbientTime = 0.0;
 	constexpr float zombieDetectRange = 25.0f; // 플레이어 인식 거리
 
 	glm::vec3 lightVec = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
@@ -891,6 +892,53 @@ namespace {
 	std::vector<MuzzleFlash> muzzleFlashes;
 	// 폭파 좀비 폭발 이펙트
 	std::vector<ExplosionEffect> explosionEffects;
+}
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+#endif
+
+namespace SoundSys {
+	inline void playEffect(const std::string& filePath, const std::string& alias) {
+#ifdef _WIN32
+		std::string closeCmd = "close " + alias;
+		mciSendStringA(closeCmd.c_str(), nullptr, 0, nullptr);
+
+		std::string openCmd = "open \"" + filePath + "\" type mpegvideo alias " + alias;
+		if (mciSendStringA(openCmd.c_str(), nullptr, 0, nullptr) == 0) {
+			std::string playCmd = "play " + alias + " from 0";
+			mciSendStringA(playCmd.c_str(), nullptr, 0, nullptr);
+		}
+#endif
+	}
+
+	inline void playBGM(const std::string& filePath, const std::string& alias = "bgm") {
+#ifdef _WIN32
+		std::string closeCmd = "close " + alias;
+		mciSendStringA(closeCmd.c_str(), nullptr, 0, nullptr);
+
+		std::string openCmd = "open \"" + filePath + "\" type mpegvideo alias " + alias;
+		if (mciSendStringA(openCmd.c_str(), nullptr, 0, nullptr) == 0) {
+			std::string playCmd = "play " + alias + " from 0 repeat";
+			mciSendStringA(playCmd.c_str(), nullptr, 0, nullptr);
+		}
+#endif
+	}
+
+	inline void stopAlias(const std::string& alias) {
+#ifdef _WIN32
+		std::string stopCmd = "stop " + alias;
+		mciSendStringA(stopCmd.c_str(), nullptr, 0, nullptr);
+
+		std::string closeCmd = "close " + alias;
+		mciSendStringA(closeCmd.c_str(), nullptr, 0, nullptr);
+#endif
+	}
 }
 
 // 함수들
@@ -1228,6 +1276,7 @@ namespace {
 			zombies.emplace_back(findNonOverlappingPos(), 0.06f, Zombie::ZomKind::Dog);
 
 		std::cout << "=== Wave " << wave << " 시작! (총 " << zombies.size() << "마리) ===\n";
+		SoundSys::playEffect("sound\\wave_start.mp3", "wave_start");
 	}
 
 	// 이동 중 좀비끼리 겹치지 않도록 밀어내기
@@ -1324,6 +1373,8 @@ void OpenGL::startPractice()
 	// 웨이브
 	currentWave = 1;
 	spawnWave(currentWave);
+
+	SoundSys::playBGM("sound\\game_bgm.mp3", "game_bgm");
 
 	// 보급품
 	supplies.emplace_back(glm::vec3(10.0f, 40.f, 10.f), glm::vec3(0.0f, -0.1f, 0.0f));
@@ -1502,6 +1553,8 @@ void OpenGL::Timer(double time)
 		constexpr float bomberExplosionRange = 10.0f; // 폭파 사거리 (대미지 반경)
 		constexpr float bomberTriggerRange = 6.0f;    // 점화 사거리 
 
+		bool anyZombieNearby = false;
+
 		for (int i = 0; i < zombies.size(); ) {
 			auto& zombie = zombies[i];
 
@@ -1555,6 +1608,8 @@ void OpenGL::Timer(double time)
 						std::cout << "당신은 감염되었습니다! Game over\n";
 						isInfectedGameOver = true;
 						infectedGameOverTime = sec;
+						SoundSys::stopAlias("game_bgm"); 
+						SoundSys::playEffect("sound\\defeat_sound.mp3", "defeat");
 					}
 				}
 
@@ -1570,9 +1625,11 @@ void OpenGL::Timer(double time)
 
 			// 목표에 따른 공격 판정
 			if (targetingPlayer) {
+				anyZombieNearby = true;
 				for (const auto& part : zombie.getParts()) {
 					if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
 						if (sec - lasthittime >= hitcooltime) {
+							SoundSys::playEffect("sound\\zombie-attack.mp3", "zom_atk");
 							int infectionAdd = 10;
 	
 							if (zombie.getKind() == Zombie::ZomKind::Dog) infectionAdd = 15;
@@ -1590,6 +1647,8 @@ void OpenGL::Timer(double time)
 								std::cout << "당신은 감염되었습니다! Game over\n";
 								isInfectedGameOver = true;
 								infectedGameOverTime = sec;
+								SoundSys::stopAlias("game_bgm"); 
+								SoundSys::playEffect("sound\\defeat_sound.mp3", "defeat");
 							}
 						}
 						break;
@@ -1598,6 +1657,7 @@ void OpenGL::Timer(double time)
 			}
 			else if (zombie.isAttacking()) {
 				if (sec - lastBaseHitTime >= hitcooltime) {
+					SoundSys::playEffect("sound\\zombie-attack.mp3", "zom_atk");
 					int damage = 10;
 					if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
 					else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
@@ -1610,6 +1670,8 @@ void OpenGL::Timer(double time)
 
 					if (baseHP == 0) {
 						std::cout << "Base Destroyed! Game Over\n";
+						SoundSys::stopAlias("game_bgm"); 
+						SoundSys::playEffect("sound\\defeat_sound.mp3", "defeat");
 						glfwSetWindowShouldClose(window, true);
 					}
 				}
@@ -1618,11 +1680,19 @@ void OpenGL::Timer(double time)
 		}
 
 		separateZombies();
+		
+		if (anyZombieNearby && (sec - lastZombieAmbientTime >= 4.0)) {
+			lastZombieAmbientTime = sec;
+			SoundSys::playEffect("sound\\zombie_sound.mp3", "zom_amb");
+		}
+
 
 		// 웨이브 클리어 및 다음 웨이브 진행
 		if (zombies.empty()) {
 			if (currentWave >= MAX_WAVE) {
 				std::cout << "All Waves Clear! 요원 구출 성공!\n";
+				SoundSys::stopAlias("game_bgm");
+				SoundSys::playEffect("sound\\victory_sound.mp3", "victory");
 				glfwSetWindowShouldClose(window, true);
 			}
 			else if (!waitingNextWave) {
@@ -1655,6 +1725,8 @@ void OpenGL::Timer(double time)
 					std::cout << "당신은 감염되었습니다! Game over\n";
 					isInfectedGameOver = true;
 					infectedGameOverTime = sec;
+					SoundSys::stopAlias("game_bgm"); 
+					SoundSys::playEffect("sound\\defeat_sound.mp3", "defeat");
 				}
 			}
 		}
@@ -1662,6 +1734,7 @@ void OpenGL::Timer(double time)
 		if (shooting and not reload and magazine > 0 and glm::vec3() == aniPos) {
 			magazine -= 1;
 			aniPos = glm::vec3(0.0f, 0.0f, -0.3f);
+			SoundSys::playEffect("sound\\ak47_sound.mp3", "ak_fire");
 
 			glm::vec3 muzzlePosition = getAk47pos(pCamera->eye, glm::vec3(0.0f, 0.255f, 2.5f));
 
@@ -1675,6 +1748,7 @@ void OpenGL::Timer(double time)
 				if (totalMagazine > 0) {
 					reload = true;
 					reloadFirstTime = glfwGetTime();
+					SoundSys::playEffect("sound\\ak47_reload.mp3", "ak_reload");
 				}
 			} else {
 				aniPos += glm::vec3(0.0f, 0.0f, 0.05f);
@@ -1913,6 +1987,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			reload = true;
 			isAimed = false;
 			reloadFirstTime = glfwGetTime();
+			SoundSys::playEffect("sound\\ak47_reload.mp3", "ak_reload");
 		}
 		break;
 	case GLFW_KEY_W:
@@ -1942,6 +2017,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 		break;
 	case GLFW_KEY_F:
 		if (isColliSupply) {
+			SoundSys::playEffect("sound\\supply_open_sound.mp3", "supply_open");
 			auto knd = supplies[supplyIdx].getKind();
 			//
 			switch (knd) {
