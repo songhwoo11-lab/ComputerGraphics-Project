@@ -636,6 +636,7 @@ namespace {
 	Texture buildingText, campText, zombieText, supplyText;
 	Texture barText;
 	Texture fireText;
+	Texture durabilityText;
 	GLuint whiteTex = 0;
 	Font font;
 
@@ -647,6 +648,10 @@ namespace {
 
 	int playerhp = 100;
 	int maxplayerhp = 100;
+
+	int baseHP = 100;
+	int maxBaseHP = 100;
+
 	double lasthittime = 0.0;
 	double hitcooltime = 1.0;
 
@@ -796,6 +801,62 @@ namespace {
 		drawUI(shader, len, thick, cx + gap + len, cy);   // 오른쪽 선
 	}
 
+	void drawBaseDurabilityBar(const Shader& shader, float cx, float cy, float barW, float barH, float hpRatio) {
+		glDisable(GL_CULL_FACE);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+		glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
+		glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), true);
+
+		GLuint indices[] = { 0, 1, 2, 0, 2, 3 };
+
+		// 안쪽 내구도 게이지 (왼쪽 고정, 오른쪽에서 줄어듦)
+		if (hpRatio > 0.0f) {
+			float innerW = barW * 0.86f;
+			float innerH = barH * 0.28f;
+			float leftX = cx - innerW * 0.5f;
+			float rightX = leftX + innerW * hpRatio;
+
+			GLfloat fillVerts[] = {
+				leftX,  cy + innerH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f,
+				leftX,  cy - innerH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f,
+				rightX, cy - innerH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 0.0f,
+				rightX, cy + innerH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 1.0f,
+			};
+
+			glBindTexture(GL_TEXTURE_2D, whiteTex);
+			glBufferData(GL_ARRAY_BUFFER, sizeof(fillVerts), fillVerts, GL_STATIC_DRAW);
+			glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+
+			// 빨간색 게이지
+			glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(0.9f, 0.15f, 0.15f)));
+			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+		}
+
+		// durability.png 테두리 프레임
+		GLfloat frameVerts[] = {
+			cx - barW * 0.5f, cy + barH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f,
+			cx - barW * 0.5f, cy - barH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f,
+			cx + barW * 0.5f, cy - barH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 1.0f,
+			cx + barW * 0.5f, cy + barH * 0.5f, 0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 0.0f,
+		};
+
+		durabilityText.BindTexture();
+		glBufferData(GL_ARRAY_BUFFER, sizeof(frameVerts), frameVerts, GL_STATIC_DRAW);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+
+		glUniform1i(glGetUniformLocation(shader.GetShaderID(), "removeWhite"), true);
+
+		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(1.0f, 1.0f, 1.0f)));
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+		glUniform1i(glGetUniformLocation(shader.GetShaderID(), "removeWhite"), false);
+
+		glDisable(GL_BLEND);
+		glEnable(GL_CULL_FACE);
+	}
+
 	void drawFloor(const Shader& shader, float size = 50.0f) {
 		if (size < 50.f) size = 50.f;
 		static glm::vec3 color = glm::vec3(0.0f, 1.0f, 0.0f);
@@ -903,6 +964,8 @@ void OpenGL::startPractice()
 	supplyText = Texture("image\\supply.png");
 	barText = Texture("image\\bar.png");
 	fireText = Texture("image\\fire.png");
+	durabilityText = Texture("image\\durability.png");
+	
 	unsigned char whitePixel[4] = { 255, 255, 255, 255 };
 	glGenTextures(1, &whiteTex);
 	glBindTexture(GL_TEXTURE_2D, whiteTex);
@@ -1017,6 +1080,10 @@ void OpenGL::rendering() {
 	// --- [수정] isText를 true로 설정해 조명 영향 없이 원본 투명 PNG 출력 ---
 	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), true);
 	drawCrosshair(shader, width / 2.0f, height / 2.0f, isAimed);
+
+	float baseHpRatio = static_cast<float>(baseHP) / maxBaseHP;
+	drawBaseDurabilityBar(shader, 180.0f, 85.0f, 320.0f, 95.0f, baseHpRatio);
+
 	glDisable(GL_BLEND);
 
 	if(reload) font.RenderText(shader, ascii_to_u32("reloading..."), 0, 50, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
