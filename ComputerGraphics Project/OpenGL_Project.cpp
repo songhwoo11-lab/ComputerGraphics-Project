@@ -735,7 +735,7 @@ namespace {
 		float barH = 0.35f; // 체력바 세로 크기
 
 		GLuint indices[] = { 0, 1, 2, 0, 2, 3 };
-		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "lightColor"), 1, glm::value_ptr(glm::vec3(2.5f)));
+		glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), true);
 
 		// 체력 게이지
 		if (hpRatio > 0.0f) {
@@ -755,7 +755,7 @@ namespace {
 			glBufferData(GL_ARRAY_BUFFER, sizeof(fillVerts), fillVerts, GL_STATIC_DRAW);
 			glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
 
-			glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(2.0f, 0.05f, 0.05f)));
+			glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(1.0f, 0.1f, 0.1f)));
 			glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(baseMat));
 			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 		}
@@ -776,7 +776,7 @@ namespace {
 		glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(baseMat));
 		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
-		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "lightColor"), 1, glm::value_ptr(glm::vec3(0.5f)));
+		glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), false);
 
 		glDisable(GL_BLEND);
 		glEnable(GL_CULL_FACE);
