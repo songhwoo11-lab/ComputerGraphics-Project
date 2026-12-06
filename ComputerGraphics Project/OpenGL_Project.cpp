@@ -514,13 +514,13 @@ public:
 		float attackDist = (kind == ZomKind::Dog) ? 2.5f : 1.8f;
 
 		// 이동 및 공격 상태 판정
-		bool isAttacking = false;
+		attacking = false;
 		if (dist > attackDist) {
 			rootPos += dir * speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
 			attackAngle = 0.0f; // 멀어지면 애니메이션 초기화
 		}
 		else {
-			isAttacking = true;
+			attacking = true;
 			attackAngle += 0.15f; // 공격 속도 (값이 클수록 빠름)
 		}
 
@@ -531,7 +531,7 @@ public:
 			glm::vec3 partOffset = offsets[i];
 			float partPitch = 0.0f;
 
-			if (isAttacking) {
+			if (attacking) {
 				if (kind == ZomKind::Common || kind == ZomKind::Bomber) {
 					// 팔(인덱스 5, 6)을 어깨 기준으로 위아래로 휘두르기
 					if (i == 5 || i == 6) {
@@ -572,6 +572,8 @@ public:
 
 	const std::vector<Model>& getParts() const { return model; }
 	ZomKind getKind() const { return kind; }
+	glm::vec3 getPos() const { return rootPos; }
+	bool isAttacking() const { return attacking; }
 
 	// 체력 및 체력바 위치 관련 함수
 	void takeDamage(int dmg) {
@@ -596,6 +598,7 @@ private:
 	std::vector<Model> model;
 	float speed;
 	float attackAngle = 0.0f;
+	bool attacking = false;
 	ZomKind kind;
 	int hp = 100;
 	int maxhp = 100;
@@ -654,6 +657,9 @@ namespace {
 
 	double lasthittime = 0.0;
 	double hitcooltime = 1.0;
+
+	double lastBaseHitTime = 0.0;
+	constexpr float zombieDetectRange = 25.0f; // 플레이어 인식 거리
 
 	glm::vec3 lightVec = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
 
@@ -811,7 +817,7 @@ namespace {
 
 		GLuint indices[] = { 0, 1, 2, 0, 2, 3 };
 
-		// 안쪽 내구도 게이지 (왼쪽 고정, 오른쪽에서 줄어듦)
+		// 안쪽 내구도 게이지 
 		if (hpRatio > 0.0f) {
 			float innerW = barW * 0.86f;
 			float innerH = barH * 0.28f;
@@ -928,6 +934,21 @@ namespace {
 		}
 		
 		return false;
+	}
+
+	glm::vec3 getClosestCampPoint(const glm::vec3& zombiePos, const Model& camp) {
+		glm::vec3 campPos = camp.getPos();
+		glm::vec3 half = camp.getsize() * 0.5f;
+
+		float closestX = zombiePos.x;
+		if (closestX < campPos.x - half.x) closestX = campPos.x - half.x;
+		else if (closestX > campPos.x + half.x) closestX = campPos.x + half.x;
+
+		float closestZ = zombiePos.z;
+		if (closestZ < campPos.z - half.z) closestZ = campPos.z - half.z;
+		else if (closestZ > campPos.z + half.z) closestZ = campPos.z + half.z;
+
+		return glm::vec3(closestX, 0.0f, closestZ);
 	}
 }
 
@@ -1077,7 +1098,7 @@ void OpenGL::rendering() {
 
 	glDisable(GL_DEPTH_TEST);
 
-	// --- [수정] isText를 true로 설정해 조명 영향 없이 원본 투명 PNG 출력 ---
+	// isText를 true로 설정 조명 영향 없이 원본 투명 PNG 출력
 	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), true);
 	drawCrosshair(shader, width / 2.0f, height / 2.0f, isAimed);
 
@@ -1134,27 +1155,63 @@ void OpenGL::Timer(double time)
 		}
 
 		for (auto& zombie : zombies) {
-			zombie.update(pCamera->eye);
+			// 플레이어와의 수평 거리 계산
+			glm::vec3 toPlayer = pCamera->eye - zombie.getPos();
+			toPlayer.y = 0.0f;
+			float distToPlayer = glm::length(toPlayer);
 
-			for (const auto& part : zombie.getParts()) {
-				if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
-					if (sec - lasthittime >= hitcooltime) {
-						int damage = 10;
-						if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
-						else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
+			// 인식 범위 안이면 플레이어, 밖이면 캠프 외벽을 목표로 설정
+			bool targetingPlayer = (distToPlayer <= zombieDetectRange);
+			glm::vec3 targetPos = pCamera->eye;
 
-						playerhp -= damage;
-						if (playerhp < 0) playerhp = 0;
+			if (!targetingPlayer && !camps.empty()) {
+				targetPos = getClosestCampPoint(zombie.getPos(), camps[0]);
+			}
 
-						lasthittime = sec;
-						std::cout << "피격! 남은 체력: " << playerhp << '\n';
+			zombie.update(targetPos);
 
-						if (playerhp == 0) {
-							std::cout << "Game Over\n";
-							glfwSetWindowShouldClose(window, true);
+			// 목표에 따른 공격 판정
+			if (targetingPlayer) {
+				// 플레이어 공격 판정 (기존 로직)
+				for (const auto& part : zombie.getParts()) {
+					if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
+						if (sec - lasthittime >= hitcooltime) {
+							int damage = 10;
+							if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
+							else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
+
+							playerhp -= damage;
+							if (playerhp < 0) playerhp = 0;
+
+							lasthittime = sec;
+							std::cout << "피격! 남은 체력: " << playerhp << '\n';
+
+							if (playerhp == 0) {
+								std::cout << "Game Over\n";
+								glfwSetWindowShouldClose(window, true);
+							}
 						}
+						break;
 					}
-					break;
+				}
+			}
+			else if (zombie.isAttacking()) {
+				// 캠프 공격 판정
+				if (sec - lastBaseHitTime >= hitcooltime) {
+					int damage = 10;
+					if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
+					else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
+
+					baseHP -= damage;
+					if (baseHP < 0) baseHP = 0;
+
+					lastBaseHitTime = sec;
+					std::cout << "기지 피격! 남은 기지 내구도: " << baseHP << '\n';
+
+					if (baseHP == 0) {
+						std::cout << "Base Destroyed! Game Over\n";
+						glfwSetWindowShouldClose(window, true);
+					}
 				}
 			}
 		}
