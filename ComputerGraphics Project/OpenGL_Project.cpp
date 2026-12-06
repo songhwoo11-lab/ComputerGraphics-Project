@@ -937,6 +937,8 @@ namespace {
 	Texture barText;
 	Texture fireText;
 	Texture durabilityText;
+	Texture oneText;
+	Texture twoText;
 	GLuint whiteTex = 0;
 	Font font;
 
@@ -1483,6 +1485,8 @@ void OpenGL::startPractice()
 	barText = Texture("image\\bar.png");
 	fireText = Texture("image\\fire.png");
 	durabilityText = Texture("image\\durability.png");
+	oneText = Texture("image\\one.png");
+	twoText = Texture("image\\two.png");
 	
 	unsigned char whitePixel[4] = { 255, 255, 255, 255 };
 	glGenTextures(1, &whiteTex);
@@ -1617,8 +1621,12 @@ void OpenGL::rendering() {
 	glm::vec3 statusColor = (playerInjury == InjuryState::Normal) ? glm::vec3(0.2f, 1.0f, 0.2f) : glm::vec3(1.0f, 0.2f, 0.2f);
 	font.RenderText(shader, ascii_to_u32("Infection: " + std::to_string(playerInfection) + "%"), 0, 145, 0.4, glm::vec3(1.0f, 1.0f, 1.0f));
 	font.RenderText(shader, ascii_to_u32("Status: " + getInjuryText()), 0, 180, 0.35, statusColor);
-	font.RenderText(shader, ascii_to_u32("Repair Kit[1]: " + std::to_string(campRepairCount)), 10, (float)height - 35.0f, 0.35, glm::vec3(0.7f, 1.0f, 0.7f));
-	font.RenderText(shader, ascii_to_u32("Heal Kit[2]: " + std::to_string(injuryTreatCount)), 10, (float)height - 65.0f, 0.35, glm::vec3(0.7f, 1.0f, 0.7f));
+	oneText.BindTexture();
+	drawUI(shader, 25, 25, 40, (float)height - 35.0f);
+	twoText.BindTexture();
+	drawUI(shader, 25, 25, 40, (float)height - 75.0f);
+	font.RenderText(shader, ascii_to_u32("[1]: " + std::to_string(campRepairCount)), 70, (float)height - 35.0f, 0.35, glm::vec3(0.7f, 1.0f, 0.7f));
+	font.RenderText(shader, ascii_to_u32("[2]: " + std::to_string(injuryTreatCount)), 70, (float)height - 75.0f, 0.35, glm::vec3(0.7f, 1.0f, 0.7f));
 
 	font.RenderText(shader, ascii_to_u32("Wave: " + std::to_string(currentWave) + "/" + std::to_string(MAX_WAVE) + " (Zombies: " + std::to_string(zombies.size()) + ")"), 0, 215, 0.35, glm::vec3(1.0f, 1.0f, 0.2f));
 	if (waitingNextWave) {
