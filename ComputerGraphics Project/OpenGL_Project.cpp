@@ -981,8 +981,8 @@ namespace {
 	double waveClearTime = 0.0;
 	constexpr double waveInterval = 3.0; // 웨이브 클리어 후 다음 웨이브까지 대기 시간(초)
 
-	int baseHP = 100;
-	int maxBaseHP = 100;
+	int baseHP = 300;
+	int maxBaseHP = 300;
 
 	double lasthittime = 0.0;
 	double hitcooltime = 1.0;
