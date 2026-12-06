@@ -320,6 +320,136 @@ CollisionHit SegmentModelCheck(
 	result.hit = true;
 	return result;
 }
+class MuzzleFlash {
+public:
+	MuzzleFlash(
+		glm::vec3 position,
+		glm::vec3 direction
+	)
+		: center{ position },
+		direct{ glm::normalize(direction) },
+		age{ 0.0f },
+		lifetime{ 0.10f },
+		flash{
+			"object\\Sphere.obj",
+			position,
+			glm::vec3(0.22f, 0.22f, 0.45f),
+			glm::vec3(1.0f, 0.45f, 0.02f)
+		}
+	{
+		static std::random_device rd;
+		static std::mt19937 generator(rd());
+
+		std::uniform_real_distribution<float> random(-1.0f, 1.0f);
+
+		// 중앙 불꽃을 총알 진행 방향으로 회전
+		setDirectionRotation(flash, direct);
+
+		for (int i = 0; i < 5; ++i) {
+			glm::vec3 sparkDirection =
+				direct +
+				glm::vec3(
+					random(generator) * 0.35f,
+					random(generator) * 0.35f,
+					random(generator) * 0.35f
+				);
+
+			if (glm::length(sparkDirection) < 0.01f)
+				sparkDirection = direct;
+
+			sparkDirection = glm::normalize(sparkDirection);
+
+			sparks.emplace_back(
+				"object\\cube.obj",
+				position + direct * 0.15f,
+				glm::vec3(0.035f, 0.035f, 0.25f),
+				glm::vec3(1.0f, 0.75f, 0.05f)
+			);
+
+			velocities.push_back(sparkDirection * 3.0f);
+
+			setDirectionRotation(
+				sparks.back(),
+				sparkDirection
+			);
+		}
+	}
+
+	void update(float deltaTime, const glm::vec3& currentPosition, 
+				const glm::vec3& currentDirection) {
+		// 총구가 이동한 거리
+		glm::vec3 followDelta = currentPosition - center;
+
+		center = currentPosition;
+
+		if (glm::length(currentDirection) > 0.001f)
+			direct = glm::normalize(currentDirection);
+
+		float ratio = 1.0f - age / lifetime;
+		if (ratio < 0.0f)
+			ratio = 0.0f;
+
+		// 중앙 불꽃은 현재 총구 위치를 따라감
+		flash.SetPos(center + direct * 0.12f);
+
+		flash.SetSize(glm::vec3(0.22f * ratio, 0.22f * ratio, 0.45f * ratio));
+
+		setDirectionRotation(flash, direct);
+
+		for (size_t i = 0; i < sparks.size(); ++i) {
+			velocities[i] *= 0.92f;
+
+			// 총구 이동 거리 + 스파크 자체 이동
+			sparks[i].move(followDelta +velocities[i] * deltaTime);
+
+			float sparkRatio = ratio;
+
+			sparks[i].SetSize(
+				glm::vec3(0.035f * sparkRatio, 0.035f * sparkRatio, 0.25f * sparkRatio));
+		}
+
+		age += deltaTime;
+	}
+
+	void draw(const Shader& shader) const {
+		flash.draw(shader);
+
+		for (const auto& spark : sparks)
+			spark.draw(shader);
+	}
+
+	bool isDead() const {
+		return age >= lifetime;
+	}
+
+private:
+	static void setDirectionRotation(
+		Model& model,
+		const glm::vec3& direction
+	) {
+		float yaw = atan2(direction.x, direction.z);
+
+		float horizontalLength = std::sqrt(
+			direction.x * direction.x +
+			direction.z * direction.z
+		);
+
+		float pitch = atan2(direction.y, horizontalLength);
+
+		model.SetYaw(yaw);
+		model.SetPitch(-pitch);
+	}
+
+	glm::vec3 center;
+	glm::vec3 direct;
+
+	float age;
+	float lifetime;
+
+	Model flash;
+	std::vector<Model> sparks;
+	std::vector<glm::vec3> velocities;
+};
 
 class Zombie {
 public:
@@ -498,11 +628,13 @@ private:
 
 };
 
+// 전역 변수
 namespace {
 	Shader shader;
 	Texture ak47Text, floorText, bulletText;
 	Texture buildingText, campText, zombieText, supplyText;
 	Texture barText;
+	Texture fireText;
 	GLuint whiteTex = 0;
 	Font font;
 
@@ -554,9 +686,13 @@ namespace {
 	bool isColliSupply = false;
 	int supplyIdx = -1;
 
+	// 총알 피격 이펙트
 	std::vector<ImpactEffect> impactEffects;
+	// 총알 발사 이펙트
+	std::vector<MuzzleFlash> muzzleFlashes;
 }
 
+// 함수들
 namespace {
 	void drawUI(const Shader& shader, float width, float height, float x, float y)
 	{
@@ -748,7 +884,8 @@ void OpenGL::startPractice()
 	zombieText = Texture("image\\zombie.png");
 	supplyText = Texture("image\\supply.png");
 	barText = Texture("image\\bar.png");
-	font = Font("C:\\Windows\\Fonts\\HMKMRHD.TTF"); 
+	fireText = Texture("image\\fire.png");
+	font = Font("C:\\Windows\\Fonts\\HMKMRHD.TTF");
 
 	EnableState(GL_DEPTH_TEST);
 	EnableState(GL_CULL_FACE);
@@ -834,9 +971,14 @@ void OpenGL::rendering() {
 	ak47Text.BindTexture();
 	ak47.draw(shader);
 
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	fireText.BindTexture();
+	for (const auto& muzzleFlash : muzzleFlashes) muzzleFlash.draw(shader);
+	glDisable(GL_BLEND);
+
 	bulletText.BindTexture();
 	for (const auto& bullet : bullets) bullet.draw(shader);
-
 	for (const auto& effect : impactEffects) effect.draw(shader);
 
 	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "ourTexture"), 0);
@@ -921,20 +1063,16 @@ void OpenGL::Timer(double time)
 			}
 		}
 
-		glm::vec3 nextX = pCamera->eye + glm::vec3(moveDelta.x, 0.0f, 0.0f);
-		if (not checkCollision(nextX)) {
-			pCamera->eye.x = nextX.x;
-		}
-
-		glm::vec3 nextZ = pCamera->eye + glm::vec3(0.0f, 0.0f, moveDelta.z);
-		if (not checkCollision(nextZ)) {
-			pCamera->eye.z = nextZ.z;
-		}
-
 		if (shooting and not reload and magazine > 0 and glm::vec3() == aniPos) {
 			magazine -= 1;
 			aniPos = glm::vec3(0.0f, 0.0f, -0.3f);
-			bullets.push_back(Bullet(getAk47pos(pCamera->eye, glm::vec3(0.0f, 0.255f, 2.5f)), pCamera->getFront()));
+
+			glm::vec3 muzzlePosition = getAk47pos(pCamera->eye, glm::vec3(0.0f, 0.255f, 2.5f));
+
+			glm::vec3 fireDirection = glm::normalize(pCamera->getFront());
+
+			bullets.emplace_back(muzzlePosition, fireDirection);
+			muzzleFlashes.emplace_back(muzzlePosition,fireDirection);
 		}
 		else {
 			if (not reload and magazine == 0) {
@@ -946,6 +1084,16 @@ void OpenGL::Timer(double time)
 				aniPos += glm::vec3(0.0f, 0.0f, 0.05f);
 				if (aniPos.z >= 0.0f) aniPos = glm::vec3();
 			}
+		}
+
+		glm::vec3 nextX = pCamera->eye + glm::vec3(moveDelta.x, 0.0f, 0.0f);
+		if (not checkCollision(nextX)) {
+			pCamera->eye.x = nextX.x;
+		}
+
+		glm::vec3 nextZ = pCamera->eye + glm::vec3(0.0f, 0.0f, moveDelta.z);
+		if (not checkCollision(nextZ)) {
+			pCamera->eye.z = nextZ.z;
 		}
 
 		// 이펙트 위치 처리
@@ -962,6 +1110,33 @@ void OpenGL::Timer(double time)
 				}
 			),
 			impactEffects.end()
+		);
+
+		glm::vec3 currentMuzzlePosition = getAk47pos(
+			pCamera->eye,
+			glm::vec3(0.0f, 0.255f, 2.5f)
+		);
+
+		glm::vec3 currentFireDirection =
+			glm::normalize(pCamera->getFront());
+
+		for (auto& muzzleFlash : muzzleFlashes) {
+			muzzleFlash.update(
+				1.0f / 60.0f,
+				currentMuzzlePosition,
+				currentFireDirection
+			);
+		}
+
+		muzzleFlashes.erase(
+			std::remove_if(
+				muzzleFlashes.begin(),
+				muzzleFlashes.end(),
+				[](const MuzzleFlash& muzzleFlash) {
+					return muzzleFlash.isDead();
+				}
+			),
+			muzzleFlashes.end()
 		);
 
 		if (isJump) {
