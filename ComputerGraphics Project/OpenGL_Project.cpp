@@ -452,6 +452,84 @@ private:
 	std::vector<glm::vec3> velocities;
 };
 
+// 폭파 좀비 폭발 이펙트
+class ExplosionEffect {
+public:
+	ExplosionEffect(glm::vec3 position)
+		: center{ position },
+		age{ 0.0f },
+		lifetime{ 0.45f },
+		fireball{
+			"object\\Sphere.obj",
+			position,
+			glm::vec3(1.0f),
+			glm::vec3(1.0f, 0.05f, 0.05f)
+		}
+	{
+		static std::random_device rd;
+		static std::mt19937 gen(rd());
+		std::uniform_real_distribution<float> randDir(-1.0f, 1.0f);
+		std::uniform_real_distribution<float> randSpeed(6.0f, 14.0f);
+
+		for (int i = 0; i < 16; ++i) {
+			glm::vec3 dir(randDir(gen), std::abs(randDir(gen)) + 0.2f, randDir(gen));
+			if (glm::length(dir) < 0.01f) dir = glm::vec3(0.0f, 1.0f, 0.0f);
+			dir = glm::normalize(dir);
+
+			sparks.emplace_back(
+				"object\\cube.obj",
+				position,
+				glm::vec3(0.25f, 0.25f, 0.7f),
+				glm::vec3(1.0f, 0.15f, 0.05f)
+			);
+			velocities.push_back(dir * randSpeed(gen));
+
+			float yaw = atan2(dir.x, dir.z);
+			float horiz = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+			float pitch = atan2(dir.y, horiz);
+			sparks.back().SetYaw(yaw);
+			sparks.back().SetPitch(-pitch);
+		}
+	}
+
+	void update(float deltaTime) {
+		age += deltaTime;
+		float progress = age / lifetime;
+		if (progress > 1.0f) progress = 1.0f;
+
+		// 초반에 빠르게 팽창 이후 후반에 축소
+		float scale = (progress < 0.35f)
+			? (1.0f + (progress / 0.35f) * 5.5f)
+			: (6.5f * (1.0f - (progress - 0.35f) / 0.65f));
+		if (scale < 0.0f) scale = 0.0f;
+
+		fireball.SetSize(glm::vec3(scale));
+		fireball.SetPos(center);
+
+		float ratio = 1.0f - progress;
+		for (size_t i = 0; i < sparks.size(); ++i) {
+			velocities[i].y -= 15.0f * deltaTime;
+			sparks[i].move(velocities[i] * deltaTime);
+			sparks[i].SetSize(glm::vec3(0.25f * ratio, 0.25f * ratio, 0.7f * ratio));
+		}
+	}
+
+	void draw(const Shader& shader) const {
+		fireball.draw(shader);
+		for (const auto& spark : sparks) spark.draw(shader);
+	}
+
+	bool isDead() const { return age >= lifetime; }
+
+private:
+	glm::vec3 center;
+	float age;
+	float lifetime;
+	Model fireball;
+	std::vector<Model> sparks;
+	std::vector<glm::vec3> velocities;
+};
+
 class Zombie {
 public:
 	enum class ZomKind {Common, Bomber, Dog};
@@ -502,7 +580,27 @@ public:
 		}
 	}
 
-	void update(const glm::vec3& targetPos) {
+	void update(const glm::vec3& targetPos, float deltaTime = 1.0f / 60.0f) {
+		if (kind == ZomKind::Bomber && isPrimed) {
+			fuseTimer += deltaTime;
+			float progress = fuseTimer / 0.7f;
+			if (progress > 1.0f) progress = 1.0f;
+
+			// 부풀어 오르는 비율 (최대 1.5배) + 좌우 진동
+			float swell = 1.0f + progress * 0.5f;
+			float shakeX = sin(fuseTimer * 70.0f) * 0.25f * progress;
+			float shakeZ = cos(fuseTimer * 70.0f) * 0.25f * progress;
+
+			for (size_t i = 0; i < model.size(); ++i) {
+				model[i].SetPos(rootPos + offsets[i] * swell + glm::vec3(shakeX, 0.0f, shakeZ));
+				model[i].SetSize(baseSizes[i] * swell);
+			}
+
+			if (fuseTimer >= 0.7f) {
+				exploded = true;
+			}
+			return;
+		}
 		glm::vec3 dir = targetPos - rootPos;
 		dir.y = 0.0f;
 
@@ -575,6 +673,11 @@ public:
 	glm::vec3 getPos() const { return rootPos; }
 	bool isAttacking() const { return attacking; }
 
+	// 폭파 좀비 점화/폭발 상태 함수
+	void startFuse() { isPrimed = true; }
+	bool getIsPrimed() const { return isPrimed; }
+	bool hasExploded() const { return exploded; }
+
 	// 체력 및 체력바 위치 관련 함수
 	void takeDamage(int dmg) {
 		hp -= dmg;
@@ -590,15 +693,20 @@ public:
 private:
 	void addPart(glm::vec3 offset, glm::vec3 size, glm::vec3 color) {
 		offsets.push_back(offset);
+		baseSizes.push_back(size);
 		model.emplace_back("Object\\cube.obj", rootPos + offset, size, color);
 	}
 
 	glm::vec3 rootPos;
 	std::vector < glm::vec3> offsets;
+	std::vector<glm::vec3> baseSizes;
 	std::vector<Model> model;
 	float speed;
 	float attackAngle = 0.0f;
 	bool attacking = false;
+	bool isPrimed = false;
+	float fuseTimer = 0.0f;
+	bool exploded = false;
 	ZomKind kind;
 	int hp = 100;
 	int maxhp = 100;
@@ -708,6 +816,8 @@ namespace {
 	std::vector<ImpactEffect> impactEffects;
 	// 총알 발사 이펙트
 	std::vector<MuzzleFlash> muzzleFlashes;
+	// 폭파 좀비 폭발 이펙트
+	std::vector<ExplosionEffect> explosionEffects;
 }
 
 // 함수들
@@ -1134,6 +1244,11 @@ void OpenGL::rendering() {
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	fireText.BindTexture();
+
+	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), true);
+	for (const auto& exp : explosionEffects) exp.draw(shader);
+	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), false);
+
 	for (const auto& muzzleFlash : muzzleFlashes) muzzleFlash.draw(shader);
 	glDisable(GL_BLEND);
 
@@ -1194,6 +1309,12 @@ void OpenGL::Timer(double time)
 		front = glm::rotate(glm::mat4(1.0f), glm::radians(90.f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec4(front, 1.0f);
 		moveDelta += leftState * glm::vec3(front.x, 0.0f, front.z);
 
+		// 부상 정도에 따른 이동속도 감소 
+		float speedMult = 1.0f;
+		if (playerInjury == InjuryState::Minor) speedMult = 0.75f;
+		else if (playerInjury == InjuryState::Critical) speedMult = 0.50f;
+		moveDelta *= speedMult;
+
 		for (auto& supply : supplies) {
 			supply.update();
 		}
@@ -1210,13 +1331,25 @@ void OpenGL::Timer(double time)
 			}
 		}
 
-		for (auto& zombie : zombies) {
+		constexpr float bomberExplosionRange = 10.0f; // 폭파 사거리 (대미지 반경)
+		constexpr float bomberTriggerRange = 6.0f;    // 점화 사거리 
+
+		for (int i = 0; i < zombies.size(); ) {
+			auto& zombie = zombies[i];
+
 			// 플레이어와의 수평 거리 계산
 			glm::vec3 toPlayer = pCamera->eye - zombie.getPos();
 			toPlayer.y = 0.0f;
 			float distToPlayer = glm::length(toPlayer);
 
-			// 인식 범위 안이면 플레이어, 밖이면 캠프 외벽을 목표로 설정
+			if (zombie.getKind() == Zombie::ZomKind::Bomber && !zombie.getIsPrimed()) {
+				if (distToPlayer <= bomberTriggerRange) {
+					zombie.startFuse();
+					std::cout << "폭파 좀비 점화! 0.7초 뒤 폭발!\n";
+				}
+			}
+
+			// 인식 범위 안-> 플레이어, 밖-> 캠프 외벽 목표로 설정
 			bool targetingPlayer = (distToPlayer <= zombieDetectRange);
 			glm::vec3 targetPos = pCamera->eye;
 
@@ -1224,33 +1357,39 @@ void OpenGL::Timer(double time)
 				targetPos = getClosestCampPoint(zombie.getPos(), camps[0]);
 			}
 
-			// 부상 상태일 때 1초마다 hp감소
-			if (playerInjury != InjuryState::Normal) {
-				if (sec - lastBleedTime >= 1.0) {
-					lastBleedTime = sec;
+			zombie.update(targetPos, 1.0f / 60.0f);
 
-					int bleedDmg = 0;
-					if (playerInjury == InjuryState::Minor) bleedDmg = 1;
-					else if (playerInjury == InjuryState::Severe) bleedDmg = 3;
-					else if (playerInjury == InjuryState::Critical) bleedDmg = 5;
+			// 0.7초 경과 후 폭발 처리
+			if (zombie.hasExploded()) {
+				// 폭발 애니메이션 생성
+				explosionEffects.emplace_back(zombie.getPos() + glm::vec3(0.0f, 2.0f, 0.0f));
 
-					playerhp -= bleedDmg;
+				// 폭발 시 플레이어가 폭파 사거리 안에 있으면 대미지 + 부상 적용
+				if (distToPlayer <= bomberExplosionRange) {
+					playerhp -= 30;
 					if (playerhp < 0) playerhp = 0;
 
-					std::cout << "부상 출혈(-" << bleedDmg << ")! 남은 체력: " << playerhp << '\n';
+					applyZombieInjury(Zombie::ZomKind::Bomber);
+					std::cout << "폭발 피격! 남은 체력: " << playerhp << " / 상태: " << getInjuryText() << '\n';
 
 					if (playerhp == 0) {
 						std::cout << "Game Over\n";
 						glfwSetWindowShouldClose(window, true);
 					}
 				}
+
+				// 폭발한 좀비 제거
+				zombies.erase(zombies.begin() + i);
+				continue;
 			}
 
-			zombie.update(targetPos);
+			if (zombie.getIsPrimed()) {
+				++i;
+				continue;
+			}
 
 			// 목표에 따른 공격 판정
 			if (targetingPlayer) {
-				// 플레이어 공격 판정 (기존 로직)
 				for (const auto& part : zombie.getParts()) {
 					if (CollidModelCheck(part.getPos(), playerbody, 0.5f)) {
 						if (sec - lasthittime >= hitcooltime) {
@@ -1264,7 +1403,7 @@ void OpenGL::Timer(double time)
 							applyZombieInjury(zombie.getKind());
 
 							lasthittime = sec;
-							std::cout << "피격! 남은 체력: " << playerhp << '\n';
+							std::cout << "피격! 남은 체력: " << playerhp << " / 상태: " << getInjuryText() << '\n';
 
 							if (playerhp == 0) {
 								std::cout << "Game Over\n";
@@ -1276,7 +1415,6 @@ void OpenGL::Timer(double time)
 				}
 			}
 			else if (zombie.isAttacking()) {
-				// 캠프 공격 판정
 				if (sec - lastBaseHitTime >= hitcooltime) {
 					int damage = 10;
 					if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
@@ -1292,6 +1430,28 @@ void OpenGL::Timer(double time)
 						std::cout << "Base Destroyed! Game Over\n";
 						glfwSetWindowShouldClose(window, true);
 					}
+				}
+			}
+			++i;
+		}
+
+		if (playerInjury != InjuryState::Normal) {
+			if (sec - lastBleedTime >= 1.0) {
+				lastBleedTime = sec;
+
+				int bleedDmg = 0;
+				if (playerInjury == InjuryState::Minor) bleedDmg = 1;
+				else if (playerInjury == InjuryState::Severe) bleedDmg = 3;
+				else if (playerInjury == InjuryState::Critical) bleedDmg = 5;
+
+				playerhp -= bleedDmg;
+				if (playerhp < 0) playerhp = 0;
+
+				std::cout << "부상 출혈(-" << bleedDmg << ")! 남은 체력: " << playerhp << '\n';
+
+				if (playerhp == 0) {
+					std::cout << "Game Over\n";
+					glfwSetWindowShouldClose(window, true);
 				}
 			}
 		}
@@ -1370,6 +1530,18 @@ void OpenGL::Timer(double time)
 				}
 			),
 			muzzleFlashes.end()
+		);
+
+		for (auto& exp : explosionEffects) {
+			exp.update(1.0f / 60.0f);
+		}
+		explosionEffects.erase(
+			std::remove_if(
+				explosionEffects.begin(),
+				explosionEffects.end(),
+				[](const ExplosionEffect& exp) { return exp.isDead(); }
+			),
+			explosionEffects.end()
 		);
 
 		if (isJump) {
