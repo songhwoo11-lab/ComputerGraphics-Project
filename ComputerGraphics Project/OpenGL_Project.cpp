@@ -956,6 +956,7 @@ namespace {
 	InjuryState playerInjury = InjuryState::Normal;
 	double lastBleedTime = 0.0; // 초당 HP 자동 감소 타이머
 	int injuryTreatCount = 1;
+	int campRepairCount = 0;
 
 	// 웨이브 시스템(8웨이브)
 	struct WaveInfo {
@@ -980,6 +981,8 @@ namespace {
 	bool waitingNextWave = false;
 	double waveClearTime = 0.0;
 	constexpr double waveInterval = 3.0; // 웨이브 클리어 후 다음 웨이브까지 대기 시간(초)
+	double supplyDropNoticeTime = -100.0;
+	int supplyDropNoticeWave = 0;
 
 	int baseHP = 300;
 	int maxBaseHP = 300;
@@ -1518,9 +1521,6 @@ void OpenGL::startPractice()
 	spawnWave(currentWave);
 
 	SoundSys::playBGM("sound\\game_bgm.mp3", "game_bgm");
-
-	// 보급품
-	supplies.emplace_back(glm::vec3(10.0f, 40.f, 10.f), glm::vec3(0.0f, -0.1f, 0.0f));
 }
 
 void OpenGL::mainloop() {
@@ -1613,14 +1613,19 @@ void OpenGL::rendering() {
 	if(isColliSupply)font.RenderText(shader, ascii_to_u32("Press F to interact supply"), width / 2 - 80, 200, 0.2, glm::vec3(0.2f, 0.2f, 1.0f));
 	font.RenderText(shader, ascii_to_u32("ammo: " + std::to_string(magazine)+ "/"+std::to_string(totalMagazine)), 0, 0, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
 
-	// 플레이어 감염도, 부상 상태, 부상 치료 템 UI
+	// 플레이어 감염도, 부상 상태, 아이템 보유량 UI
 	glm::vec3 statusColor = (playerInjury == InjuryState::Normal) ? glm::vec3(0.2f, 1.0f, 0.2f) : glm::vec3(1.0f, 0.2f, 0.2f);
 	font.RenderText(shader, ascii_to_u32("Infection: " + std::to_string(playerInfection) + "%"), 0, 145, 0.4, glm::vec3(1.0f, 1.0f, 1.0f));
-	font.RenderText(shader, ascii_to_u32("Status: " + getInjuryText() + " | Heal[2]: " + std::to_string(injuryTreatCount)), 0, 180, 0.35, statusColor);
+	font.RenderText(shader, ascii_to_u32("Status: " + getInjuryText()), 0, 180, 0.35, statusColor);
+	font.RenderText(shader, ascii_to_u32("Repair Kit[1]: " + std::to_string(campRepairCount)), 10, (float)height - 35.0f, 0.35, glm::vec3(0.7f, 1.0f, 0.7f));
+	font.RenderText(shader, ascii_to_u32("Heal Kit[2]: " + std::to_string(injuryTreatCount)), 10, (float)height - 65.0f, 0.35, glm::vec3(0.7f, 1.0f, 0.7f));
 
 	font.RenderText(shader, ascii_to_u32("Wave: " + std::to_string(currentWave) + "/" + std::to_string(MAX_WAVE) + " (Zombies: " + std::to_string(zombies.size()) + ")"), 0, 215, 0.35, glm::vec3(1.0f, 1.0f, 0.2f));
 	if (waitingNextWave) {
 		font.RenderText(shader, ascii_to_u32("Next Wave Incoming..."), width / 2 - 120, height / 2 + 60, 0.4, glm::vec3(1.0f, 0.8f, 0.2f));
+	}
+	if (glfwGetTime() - supplyDropNoticeTime <= 2.5) {
+		font.RenderText(shader, ascii_to_u32("Supply Drop!"), width / 2 - 90, height / 2 + 20, 0.45, glm::vec3(0.3f, 1.0f, 0.4f));
 	}
 
 	if (isInfectedGameOver) {
@@ -1846,6 +1851,12 @@ void OpenGL::Timer(double time)
 				waitingNextWave = true;
 				waveClearTime = sec;
 				std::cout << "Wave " << currentWave << " 클리어! 3초 후 다음 웨이브 시작...\n";
+
+				if (currentWave == 1 || currentWave == 3 || currentWave == 5 || currentWave == 7) {
+					supplies.emplace_back(glm::vec3(pCamera->eye.x, 40.0f, pCamera->eye.z), glm::vec3(0.0f, -0.1f, 0.0f));
+					supplyDropNoticeTime = sec;
+					supplyDropNoticeWave = currentWave;
+				}
 			}
 			else if (sec - waveClearTime >= waveInterval) {
 				waitingNextWave = false;
@@ -2173,9 +2184,9 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				std::cout << "기본" << '\n';
 				break;
 			case Supply::Kind::CampHealth:
-				baseHP = std::min(maxBaseHP, baseHP + 30);
-				// 캠프 수리
-				std::cout << "캠프 수리! 현재 내구도: " << baseHP << '\n';
+				campRepairCount++;
+				// 캠프 수리 키트 획득
+				std::cout << "캠프 수리 키트 획득! 보유량: " << campRepairCount << '\n';
 				break;
 			case Supply::Kind::InjuryTreatment:
 				injuryTreatCount++;
@@ -2190,6 +2201,15 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			supplyIdx = -1;
 		}
 		break;
+		case GLFW_KEY_1:
+			if (action == GLFW_PRESS) {
+				if (campRepairCount > 0) {
+					campRepairCount--;
+					baseHP = std::min(maxBaseHP, baseHP + 30);
+					std::cout << "캠프 수리! 현재 내구도: " << baseHP << " / 남은 수리 키트: " << campRepairCount << '\n';
+				}
+			}
+			break;
 		case GLFW_KEY_2:
 			if (action == GLFW_PRESS) {
 				if (injuryTreatCount > 0 && playerInjury != InjuryState::Normal) {
