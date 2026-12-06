@@ -698,6 +698,7 @@ namespace {
 namespace {
 	void drawUI(const Shader& shader, float width, float height, float x, float y)
 	{
+		glDisable(GL_CULL_FACE);
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glm::vec3 color = glm::vec3(1.0f, 1.0f, 1.0f);
@@ -718,6 +719,7 @@ namespace {
 		glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
 
 		glDrawElements(GL_TRIANGLES, sizeof(indices) / sizeof(GLuint), GL_UNSIGNED_INT, 0);
+		glEnable(GL_CULL_FACE);
 	}
 
 	void drawZombieHpBar(const Shader& shader, const glm::vec3& barPos, const glm::vec3& camPos, float hpRatio) {
@@ -778,6 +780,20 @@ namespace {
 
 		glDisable(GL_BLEND);
 		glEnable(GL_CULL_FACE);
+	}
+
+	void drawCrosshair(const Shader& shader, float cx, float cy, bool aimed) {
+		glBindTexture(GL_TEXTURE_2D, whiteTex);
+
+		float gap = aimed ? 4.0f : 10.0f; // 우클릭 조준 시 간격 축소
+		float len = 6.0f;                 // 선 길이의 절반
+		float thick = 1.2f;               // 선 두께의 절반
+
+		drawUI(shader, 1.5f, 1.5f, cx, cy);               // 중앙 점
+		drawUI(shader, thick, len, cx, cy + gap + len);   // 위쪽 선
+		drawUI(shader, thick, len, cx, cy - gap - len);   // 아래쪽 선
+		drawUI(shader, len, thick, cx - gap - len, cy);   // 왼쪽 선
+		drawUI(shader, len, thick, cx + gap + len, cy);   // 오른쪽 선
 	}
 
 	void drawFloor(const Shader& shader, float size = 50.0f) {
@@ -887,6 +903,12 @@ void OpenGL::startPractice()
 	supplyText = Texture("image\\supply.png");
 	barText = Texture("image\\bar.png");
 	fireText = Texture("image\\fire.png");
+	unsigned char whitePixel[4] = { 255, 255, 255, 255 };
+	glGenTextures(1, &whiteTex);
+	glBindTexture(GL_TEXTURE_2D, whiteTex);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, whitePixel);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	font = Font("C:\\Windows\\Fonts\\HMKMRHD.TTF");
 
 	EnableState(GL_DEPTH_TEST);
@@ -991,6 +1013,11 @@ void OpenGL::rendering() {
 	// 2D UI, 텍스트 출력
 
 	glDisable(GL_DEPTH_TEST);
+
+	// --- [수정] isText를 true로 설정해 조명 영향 없이 원본 투명 PNG 출력 ---
+	glUniform1i(glGetUniformLocation(shader.GetShaderID(), "isText"), true);
+	drawCrosshair(shader, width / 2.0f, height / 2.0f, isAimed);
+	glDisable(GL_BLEND);
 
 	if(reload) font.RenderText(shader, ascii_to_u32("reloading..."), 0, 50, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
 	if(isColliSupply)font.RenderText(shader, ascii_to_u32("Press F to interact supply"), width / 2 - 80, 200, 0.2, glm::vec3(0.2f, 0.2f, 1.0f));
