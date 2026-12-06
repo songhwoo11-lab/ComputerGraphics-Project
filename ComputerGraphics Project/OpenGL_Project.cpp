@@ -89,15 +89,19 @@ private:
 
 class Zombie {
 public:
-
-	
 	enum class ZomKind {Common, Bomber, Dog};
 
 	Zombie(glm::vec3 pos, float moveSpeed = 0.05f, ZomKind zk = ZomKind::Common)
 		: rootPos{pos.x, 0.0f, pos.z},
 		speed{ moveSpeed },
 		kind{zk}
-	{
+	{   
+		// 체력
+		if (zk == ZomKind::Bomber) maxhp = 150;
+		else if (zk == ZomKind::Dog) maxhp = 90;
+		else maxhp = 100;
+		hp = maxhp;
+
 		glm::vec3 green(0.2f, 0.6f, 0.2f);
 		switch (zk) {
 		case ZomKind::Common:
@@ -204,6 +208,18 @@ public:
 	const std::vector<Model>& getParts() const { return model; }
 	ZomKind getKind() const { return kind; }
 
+	// 체력 및 체력바 위치 관련 함수
+	void takeDamage(int dmg) {
+		hp -= dmg;
+		if (hp < 0) hp = 0;
+	}
+	bool isDead() const { return hp <= 0; }
+	float getHpRatio() const { return static_cast<float>(hp) / maxhp; }
+	glm::vec3 getHpBarPos() const {
+		float headY = (kind == ZomKind::Dog) ? 3.6f : 5.6f; // 머리 위 높이
+		return glm::vec3(rootPos.x, headY, rootPos.z);
+	}
+
 private:
 	void addPart(glm::vec3 offset, glm::vec3 size, glm::vec3 color) {
 		offsets.push_back(offset);
@@ -216,6 +232,8 @@ private:
 	float speed;
 	float attackAngle = 0.0f;
 	ZomKind kind;
+	int hp = 100;
+	int maxhp = 100;
 };
 
 class Supply : public Model{
@@ -250,6 +268,8 @@ namespace {
 	Shader shader;
 	Texture ak47Text, floorText, bulletText;
 	Texture buildingText, campText, zombieText, supplyText;
+	Texture barText;
+	GLuint whiteTex = 0;
 	Font font;
 
 	bool timer = true;
@@ -324,6 +344,66 @@ namespace {
 		glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
 
 		glDrawElements(GL_TRIANGLES, sizeof(indices) / sizeof(GLuint), GL_UNSIGNED_INT, 0);
+	}
+
+	void drawZombieHpBar(const Shader& shader, const glm::vec3& barPos, const glm::vec3& camPos, float hpRatio) {
+		glDisable(GL_CULL_FACE);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+		float yaw = atan2(camPos.x - barPos.x, camPos.z - barPos.z);
+		glm::mat4 baseMat = glm::translate(glm::mat4(1.0f), barPos);
+		baseMat = glm::rotate(baseMat, yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+
+		float barW = 2.0f;  // 체력바 가로 크기
+		float barH = 0.35f; // 체력바 세로 크기
+
+		GLuint indices[] = { 0, 1, 2, 0, 2, 3 };
+		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "lightColor"), 1, glm::value_ptr(glm::vec3(2.5f)));
+
+		// 체력 게이지
+		if (hpRatio > 0.0f) {
+			float innerW = barW * 0.92f;
+			float innerH = barH * 0.55f;
+			float leftX = -innerW * 0.5f;
+			float rightX = leftX + innerW * hpRatio;
+
+			GLfloat fillVerts[] = {
+				leftX,  innerH * 0.5f, 0.01f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f,
+				leftX, -innerH * 0.5f, 0.01f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f,
+				rightX,-innerH * 0.5f, 0.01f,  0.0f, 0.0f, 1.0f,  1.0f, 0.0f,
+				rightX, innerH * 0.5f, 0.01f,  0.0f, 0.0f, 1.0f,  1.0f, 1.0f,
+			};
+
+			glBindTexture(GL_TEXTURE_2D, whiteTex);
+			glBufferData(GL_ARRAY_BUFFER, sizeof(fillVerts), fillVerts, GL_STATIC_DRAW);
+			glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+
+			glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(2.0f, 0.05f, 0.05f)));
+			glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(baseMat));
+			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+		}
+
+		// bar.png 테두리 프레임
+		GLfloat frameVerts[] = {
+			-barW * 0.5f,  barH * 0.5f, 0.00f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f,
+			-barW * 0.5f, -barH * 0.5f, 0.00f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f,
+			 barW * 0.5f, -barH * 0.5f, 0.00f,  0.0f, 0.0f, 1.0f,  1.0f, 0.0f,
+			 barW * 0.5f,  barH * 0.5f, 0.00f,  0.0f, 0.0f, 1.0f,  1.0f, 1.0f,
+		};
+
+		barText.BindTexture();
+		glBufferData(GL_ARRAY_BUFFER, sizeof(frameVerts), frameVerts, GL_STATIC_DRAW);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+
+		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(1.0f, 1.0f, 1.0f)));
+		glUniformMatrix4fv(glGetUniformLocation(shader.GetShaderID(), "world"), 1, GL_FALSE, glm::value_ptr(baseMat));
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "lightColor"), 1, glm::value_ptr(glm::vec3(0.5f)));
+
+		glDisable(GL_BLEND);
+		glEnable(GL_CULL_FACE);
 	}
 
 	void drawFloor(const Shader& shader, float size = 50.0f) {
@@ -431,6 +511,7 @@ void OpenGL::startPractice()
 	campText = Texture("image\\camp.png");
 	zombieText = Texture("image\\zombie.png");
 	supplyText = Texture("image\\supply.png");
+	barText = Texture("image\\bar.png");
 	font = Font("C:\\Windows\\Fonts\\HMKMRHD.TTF"); 
 
 	EnableState(GL_DEPTH_TEST);
@@ -509,6 +590,10 @@ void OpenGL::rendering() {
 
 	zombieText.BindTexture();
 	for (const auto& zombie : zombies) zombie.draw(shader);
+
+	for (const auto& zombie : zombies) {
+		drawZombieHpBar(shader, zombie.getHpBarPos(), pCamera->eye, zombie.getHpRatio());
+	}
 
 	ak47Text.BindTexture();
 	ak47.draw(shader);
@@ -638,6 +723,25 @@ void OpenGL::Timer(double time)
 			for (int i = 0; i < bullets.size(); ++i) {
 				bullets[i].update();
 				glm::vec3 pos = bullets[i].getPos();
+				// 총알과 좀비 충돌 검사 ---
+				bool hitZombie = false;
+				for (int z = 0; z < zombies.size(); ++z) {
+					for (const auto& part : zombies[z].getParts()) {
+						if (CollidModelCheck(pos, part, 0.5f)) {
+							zombies[z].takeDamage(20); // 총알 1발당 20
+							if (zombies[z].isDead()) {
+								zombies.erase(zombies.begin() + z);
+							}
+							hitZombie = true;
+							break;
+						}
+					}
+					if (hitZombie) break;
+				}
+				if (hitZombie) {
+					bullets.erase(bullets.begin() + i--);
+					continue;
+				}
 				if (abs(pos.x) >= 1024.f or
 					abs(pos.y) >= 100.f or
 					abs(pos.z) >= 1024.f) {
