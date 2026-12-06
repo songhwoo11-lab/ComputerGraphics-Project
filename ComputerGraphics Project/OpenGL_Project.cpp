@@ -652,6 +652,11 @@ namespace {
 	int playerhp = 100;
 	int maxplayerhp = 100;
 
+	enum class InjuryState { Normal, Minor, Severe, Critical };
+	InjuryState playerInjury = InjuryState::Normal;
+	double lastBleedTime = 0.0; // 초당 HP 자동 감소 타이머
+	int injuryTreatCount = 1;
+
 	int baseHP = 100;
 	int maxBaseHP = 100;
 
@@ -950,6 +955,53 @@ namespace {
 
 		return glm::vec3(closestX, 0.0f, closestZ);
 	}
+
+	// 좀비 종류별 확률 부상 적용
+	void applyZombieInjury(Zombie::ZomKind kind) {
+		static std::random_device rd;
+		static std::mt19937 gen(rd());
+		static std::uniform_int_distribution<int> dist(1, 100);
+		int roll = dist(gen);
+
+		InjuryState newInjury = InjuryState::Normal;
+
+		if (kind == Zombie::ZomKind::Common) {
+			// 일반 좀비: 경미 75%, 중상 25%
+			newInjury = (roll <= 75) ? InjuryState::Minor : InjuryState::Severe;
+		}
+		else if (kind == Zombie::ZomKind::Bomber) {
+			// 폭파 좀비: 중상 80%, 치명상 20%
+			newInjury = (roll <= 80) ? InjuryState::Severe : InjuryState::Critical;
+		}
+		else if (kind == Zombie::ZomKind::Dog) {
+			// 사족 보행 좀비: 경미 50%, 중상 40%, 치명상 10%
+			if (roll <= 50) newInjury = InjuryState::Minor;
+			else if (roll <= 90) newInjury = InjuryState::Severe;
+			else newInjury = InjuryState::Critical;
+		}
+
+		// 기존 부상보다 더 심하면 갱신
+		if (static_cast<int>(newInjury) > static_cast<int>(playerInjury)) {
+			if (playerInjury == InjuryState::Normal) {
+				lastBleedTime = glfwGetTime(); // 처음 부상 시 1초 타이머 시작
+			}
+			playerInjury = newInjury;
+
+			// 중상이 되면 즉시 정조준 해제
+			if (playerInjury == InjuryState::Severe) {
+				isAimed = false;
+			}
+		}
+	}
+
+	std::string getInjuryText() {
+		switch (playerInjury) {
+		case InjuryState::Minor:    return "Minor";
+		case InjuryState::Severe:   return "Severe";
+		case InjuryState::Critical: return "Critical";
+		default:                    return "Normal";
+		}
+	}
 }
 
 void OpenGL::SetBuffer()
@@ -1111,6 +1163,10 @@ void OpenGL::rendering() {
 	if(isColliSupply)font.RenderText(shader, ascii_to_u32("Press F to interact supply"), width / 2 - 80, 200, 0.2, glm::vec3(0.2f, 0.2f, 1.0f));
 	font.RenderText(shader, ascii_to_u32("ammo: " + std::to_string(magazine)+ "/"+std::to_string(totalMagazine)), 0, 0, 0.5, glm::vec3(1.0f, 1.0f, 1.0f));
 
+	// 플레이어 hp, 부상 상태, 부상 치료 템 UI
+	glm::vec3 statusColor = (playerInjury == InjuryState::Normal) ? glm::vec3(0.2f, 1.0f, 0.2f) : glm::vec3(1.0f, 0.2f, 0.2f);
+	font.RenderText(shader, ascii_to_u32("HP: " + std::to_string(playerhp) + "/" + std::to_string(maxplayerhp)), 0, 145, 0.4, glm::vec3(1.0f, 1.0f, 1.0f));
+	font.RenderText(shader, ascii_to_u32("Status: " + getInjuryText() + " | Heal[2]: " + std::to_string(injuryTreatCount)), 0, 180, 0.35, statusColor);
 
 	glEnable(GL_DEPTH_TEST);
 	glfwSwapBuffers(window);
@@ -1168,6 +1224,28 @@ void OpenGL::Timer(double time)
 				targetPos = getClosestCampPoint(zombie.getPos(), camps[0]);
 			}
 
+			// 부상 상태일 때 1초마다 hp감소
+			if (playerInjury != InjuryState::Normal) {
+				if (sec - lastBleedTime >= 1.0) {
+					lastBleedTime = sec;
+
+					int bleedDmg = 0;
+					if (playerInjury == InjuryState::Minor) bleedDmg = 1;
+					else if (playerInjury == InjuryState::Severe) bleedDmg = 3;
+					else if (playerInjury == InjuryState::Critical) bleedDmg = 5;
+
+					playerhp -= bleedDmg;
+					if (playerhp < 0) playerhp = 0;
+
+					std::cout << "부상 출혈(-" << bleedDmg << ")! 남은 체력: " << playerhp << '\n';
+
+					if (playerhp == 0) {
+						std::cout << "Game Over\n";
+						glfwSetWindowShouldClose(window, true);
+					}
+				}
+			}
+
 			zombie.update(targetPos);
 
 			// 목표에 따른 공격 판정
@@ -1182,6 +1260,8 @@ void OpenGL::Timer(double time)
 
 							playerhp -= damage;
 							if (playerhp < 0) playerhp = 0;
+
+							applyZombieInjury(zombie.getKind());
 
 							lasthittime = sec;
 							std::cout << "피격! 남은 체력: " << playerhp << '\n';
@@ -1415,16 +1495,18 @@ void OpenGL::Timer(double time)
 			}
 		}
 		if (reload) {
-			if (sec - reloadFirstTime >= reloadTime) {
+			float currentReloadTime = (playerInjury == InjuryState::Critical) ? reloadTime * 1.5f : reloadTime;
+			if (sec - reloadFirstTime >= currentReloadTime) {
 				reload = false;
 				int diff = 30 - magazine;
-				if(totalMagazine >= diff) {
+				if (totalMagazine >= diff) {
 					totalMagazine -= diff;
 					magazine += diff;
 				}
 				else {
 					magazine += totalMagazine;
 					totalMagazine = 0;
+			
 				}
 			}
 		}
@@ -1456,6 +1538,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 		if (not reload and magazine < 30 and totalMagazine > 0)
 		{
 			reload = true;
+			isAimed = false;
 			reloadFirstTime = glfwGetTime();
 		}
 		break;
@@ -1494,12 +1577,14 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				std::cout << "기본" << '\n';
 				break;
 			case Supply::Kind::CampHealth:
+				baseHP = std::min(maxBaseHP, baseHP + 30);
 				// 캠프 수리
-				std::cout << "캠프 수리" << '\n';
+				std::cout << "캠프 수리! 현재 내구도: " << baseHP << '\n';
 				break;
 			case Supply::Kind::InjuryTreatment:
+				injuryTreatCount++;
 				// 부상 치료
-				std::cout << "부상 치료" << '\n';
+				std::cout << "부상 치료 템 획득! 보유량: " << injuryTreatCount << '\n';
 				break;
 			}
 			totalMagazine += 30;
@@ -1509,6 +1594,15 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			supplyIdx = -1;
 		}
 		break;
+		case GLFW_KEY_2:
+			if (action == GLFW_PRESS) {
+				if (injuryTreatCount > 0 && playerInjury != InjuryState::Normal) {
+					injuryTreatCount--;
+					playerInjury = InjuryState::Normal;
+					std::cout << "부상 치료 완료! 남은 치료 템: " << injuryTreatCount << '\n';
+				}
+			}
+			break;
 	case GLFW_KEY_F1:
 		pCamera->move(glm::vec3(0.1f, 0.0f, 0.0f));
 		break;
@@ -1556,11 +1650,21 @@ void OpenGL::MouseButtonCallback(GLFWwindow* window, int button, int action, int
 			shooting = false;
 		}
 		break;
+
 	case GLFW_MOUSE_BUTTON_RIGHT:
-		if (action == GLFW_PRESS)
-			isAimed = true;
-		else
+		if (action == GLFW_PRESS) {
+			// 중상 상태이거나 재장전 중일 때 정조준 불가
+			if (playerInjury != InjuryState::Severe && !reload) {
+				isAimed = true;
+			}
+			else {
+				isAimed = false;
+			}
+		}
+		else {
 			isAimed = false;
+		}
+		break;
 	}
 }
 void OpenGL::CursorPosCallback(GLFWwindow* window, double xpos, double ypos) 
