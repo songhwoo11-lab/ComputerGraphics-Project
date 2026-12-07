@@ -39,6 +39,8 @@ public:
 	void mainloop();
 	void SetCallBack();
 	void startPractice();
+	void resetGameState();
+	void returnToStartScreen();
 
 	void EnableState(GLenum state) const;
 	void DisableState(GLenum state) const;

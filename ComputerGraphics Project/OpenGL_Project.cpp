@@ -954,6 +954,9 @@ namespace {
 	bool isInfectedGameOver = false;
 	double infectedGameOverTime = 0.0;
 
+	bool StartScreen = true;
+	Font titleFont;
+
 	enum class InjuryState { Normal, Minor, Severe, Critical };
 	InjuryState playerInjury = InjuryState::Normal;
 	double lastBleedTime = 0.0; // 초당 HP 자동 감소 타이머
@@ -1451,6 +1454,8 @@ namespace {
 	}
 }
 
+
+
 void OpenGL::SetBuffer()
 {
 	glGenVertexArrays(1, &VAO);
@@ -1470,6 +1475,70 @@ void OpenGL::SetBuffer()
 
 	glGenBuffers(1, &EBO);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+}
+
+void OpenGL::resetGameState() {
+	playerInfection = 0;
+	isInfectedGameOver = false;
+	infectedGameOverTime = 0.0;
+
+	playerInjury = InjuryState::Normal;
+	lastBleedTime = 0.0;
+	injuryTreatCount = 1;
+	campRepairCount = 0;
+
+	baseHP = maxBaseHP;
+	lasthittime = 0.0;
+	lastBaseHitTime = 0.0;
+	lastZombieAmbientTime = 0.0;
+
+	magazine = 30;
+	totalMagazine = 180;
+	isAimed = false;
+	shooting = false;
+	reload = false;
+	aniPos = glm::vec3();
+
+	frontState = 0.0f;
+	leftState = 0.0f;
+	isJump = false;
+	delta = 0.0f;
+
+	bullets.clear();
+	zombies.clear();
+	supplies.clear();
+	impactEffects.clear();
+	muzzleFlashes.clear();
+	explosionEffects.clear();
+
+	isColliSupply = false;
+	supplyIdx = -1;
+	waitingNextWave = false;
+	waveClearTime = 0.0;
+	supplyDropNoticeTime = -100.0;
+	supplyDropNoticeWave = 0;
+
+	if (pCamera) {
+		pCamera->eye = glm::vec3(0.0f, 4.0f, 0.0f);
+		pCamera->yaw = 0.0f;
+		pCamera->pitch = 0.0f;
+	}
+	ak47.SetPitch(0.0f);
+	ak47.SetYaw(0.0f);
+
+	currentWave = 1;
+	spawnWave(currentWave);
+}
+
+void OpenGL::returnToStartScreen() {
+	StartScreen = true;
+	shooting = false;
+	isAimed = false;
+	MouseEntered = false;
+	SoundSys::stopAlias("game_bgm");
+	if (window) {
+		glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+	}
 }
 
 void OpenGL::startPractice()
@@ -1495,6 +1564,7 @@ void OpenGL::startPractice()
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	font = Font("C:\\Windows\\Fonts\\HMKMRHD.TTF");
+	titleFont = Font("C:\\Windows\\Fonts\\STENCIL.TTF");
 
 	EnableState(GL_DEPTH_TEST);
 	EnableState(GL_CULL_FACE);
@@ -1521,10 +1591,9 @@ void OpenGL::startPractice()
 	camps.back().SetYaw(glm::radians(0.0f));
 
 	// 웨이브
+	StartScreen = true;
 	currentWave = 1;
-	spawnWave(currentWave);
-
-	SoundSys::playBGM("sound\\game_bgm.mp3", "game_bgm");
+	glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 }
 
 void OpenGL::mainloop() {
@@ -1640,6 +1709,62 @@ void OpenGL::rendering() {
 		font.RenderText(shader, U"당신은 감염되었습니다! Game over", width / 2.0f - 280.0f, height - 100.0f, 0.6f, glm::vec3(1.0f, 0.0f, 0.0f));
 	}
 
+	// 작 화면 렌더링
+	if (StartScreen) {
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+		// 어두운 배경 오버레이
+		glBindTexture(GL_TEXTURE_2D, whiteTex);
+		GLfloat bgVerts[] = {
+			0.0f,          (float)height, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f,
+			0.0f,          0.0f,          0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f,
+			(float)width,  0.0f,          0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 1.0f,
+			(float)width,  (float)height, 0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 0.0f,
+		};
+		GLuint bgIdx[] = { 0, 1, 2, 0, 2, 3 };
+		glBufferData(GL_ARRAY_BUFFER, sizeof(bgVerts), bgVerts, GL_STATIC_DRAW);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(bgIdx), bgIdx, GL_STATIC_DRAW);
+		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(0.08f, 0.04f, 0.04f)));
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+		// 상단 중앙 게임 제목 ("Agent Rescue Project")
+		std::string titleStr = "Agent Rescue Project";
+		float titleScale = 0.85f;
+		float approxTitleW = titleStr.size() * 19.0f * titleScale;
+		float titleX = (width - approxTitleW) * 0.5f;
+		float titleY = height - 130.0f;
+
+		titleFont.RenderText(shader, ascii_to_u32(titleStr), titleX + 3.0f, titleY - 3.0f, titleScale, glm::vec3(0.15f, 0.0f, 0.0f));
+		titleFont.RenderText(shader, ascii_to_u32(titleStr), titleX, titleY, titleScale, glm::vec3(0.88f, 0.14f, 0.10f));
+
+		// 중앙 PLAY 버튼 영역 
+		float btnCx = width * 0.5f;
+		float btnCy = height * 0.42f;
+		float btnHalfW = 130.0f;
+		float btnHalfH = 42.0f;
+
+		glBindTexture(GL_TEXTURE_2D, whiteTex);
+		drawUI(shader, btnHalfW + 4.0f, btnHalfH + 4.0f, btnCx, btnCy); // 테두리
+		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(0.55f, 0.08f, 0.08f)));
+		GLfloat btnVerts[] = {
+			btnCx - btnHalfW, btnCy + btnHalfH, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 0.0f,
+			btnCx - btnHalfW, btnCy - btnHalfH, 0.0f,  0.0f, 0.0f, 1.0f,  0.0f, 1.0f,
+			btnCx + btnHalfW, btnCy - btnHalfH, 0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 1.0f,
+			btnCx + btnHalfW, btnCy + btnHalfH, 0.0f,  0.0f, 0.0f, 1.0f,  1.0f, 0.0f,
+		};
+		glBufferData(GL_ARRAY_BUFFER, sizeof(btnVerts), btnVerts, GL_STATIC_DRAW);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(bgIdx), bgIdx, GL_STATIC_DRAW);
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+		font.RenderText(shader, ascii_to_u32("PLAY"), btnCx - 48.0f, btnCy - 16.0f, 0.65f, glm::vec3(1.0f, 0.95f, 0.90f));
+
+		glDisable(GL_BLEND);
+		glEnable(GL_DEPTH_TEST);
+		glfwSwapBuffers(window);
+		return;
+	}
+
 	glEnable(GL_DEPTH_TEST);
 	glfwSwapBuffers(window);
 }
@@ -1660,7 +1785,11 @@ void OpenGL::Timer(double time)
 	if (sec - fir >= time) {
 		fir = sec;
 
-		// 감염으로 게임 오버 후 5초 후 종료
+		if (StartScreen) {
+			return;
+		}
+
+		// 감염으로 게임 오버 후 5초 후 시작 화면으로 복귀
 		if (isInfectedGameOver) {
 			double elapsed = sec - infectedGameOverTime;
 
@@ -1673,7 +1802,7 @@ void OpenGL::Timer(double time)
 			ak47.SetPitch(pCamera->pitch);
 
 			if (elapsed >= 5.0) {
-				glfwSetWindowShouldClose(window, true);
+				returnToStartScreen();
 			}
 			return;
 		}
@@ -1832,7 +1961,7 @@ void OpenGL::Timer(double time)
 						std::cout << "Base Destroyed! Game Over\n";
 						SoundSys::stopAlias("game_bgm"); 
 						SoundSys::playEffect("sound\\defeat_sound.mp3", "defeat");
-						glfwSetWindowShouldClose(window, true);
+						returnToStartScreen();
 					}
 				}
 			}
@@ -1853,7 +1982,7 @@ void OpenGL::Timer(double time)
 				std::cout << "All Waves Clear! 요원 구출 성공!\n";
 				SoundSys::stopAlias("game_bgm");
 				SoundSys::playEffect("sound\\victory_sound.mp3", "victory");
-				glfwSetWindowShouldClose(window, true);
+				returnToStartScreen();
 			}
 			else if (!waitingNextWave) {
 				waitingNextWave = true;
@@ -2256,6 +2385,33 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 }
 void OpenGL::MouseButtonCallback(GLFWwindow* window, int button, int action, int mods) 
 {
+	if (StartScreen) {
+		if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+			double cxPos, cyPos;
+			glfwGetCursorPos(window, &cxPos, &cyPos);
+
+			// GLFW 커서 좌표는 위쪽이 0이므로 OpenGL 2D 좌표(아래쪽이 0)로 변환
+			float glY = static_cast<float>(height) - static_cast<float>(cyPos);
+			float glX = static_cast<float>(cxPos);
+
+			float btnCx = width * 0.5f;
+			float btnCy = height * 0.42f;
+			float btnHalfW = 130.0f;
+			float btnHalfH = 42.0f;
+
+			if (glX >= btnCx - btnHalfW && glX <= btnCx + btnHalfW &&
+				glY >= btnCy - btnHalfH && glY <= btnCy + btnHalfH) {
+				StartScreen = false;
+				resetGameState();
+				glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+				glfwGetCursorPos(window, &lastX, &lastY);
+				MouseEntered = true;
+				SoundSys::playBGM("sound\\game_bgm.mp3", "game_bgm");
+			}
+		}
+		return;
+	}
+
 	switch (button) {
 	case GLFW_MOUSE_BUTTON_LEFT:
 		if (action == GLFW_PRESS) {
