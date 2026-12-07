@@ -1863,6 +1863,7 @@ void OpenGL::Timer(double time)
 
 			if (zombie.getKind() == Zombie::ZomKind::Bomber && !zombie.getIsPrimed()) {
 				if (distToPlayer <= bomberTriggerRange) {
+					SoundSys::playEffect("sound\\damage-taken.mp3", "dmg_taken");
 					zombie.startFuse();
 					std::cout << "폭파 좀비 점화! 0.7초 뒤 폭발!\n";
 				}
@@ -1947,6 +1948,7 @@ void OpenGL::Timer(double time)
 			else if (zombie.isAttacking()) {
 				if (sec - lastBaseHitTime >= hitcooltime) {
 					SoundSys::playEffect("sound\\zombie-attack.mp3", "zom_atk");
+					SoundSys::playEffect("sound\\damage-taken.mp3", "dmg_taken");
 					int damage = 10;
 					if (zombie.getKind() == Zombie::ZomKind::Dog) damage = 15;
 					else if (zombie.getKind() == Zombie::ZomKind::Bomber) damage = 30;
@@ -2343,6 +2345,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				if (campRepairCount > 0) {
 					campRepairCount--;
 					playerInfection = std::max(0, playerInfection - 30);
+					SoundSys::playEffect("sound\\heal.mp3", "heal_item");
 					std::cout << "감염도 회복! 현재 감염도: " << playerInfection << "% / 남은 치료 키트: " << campRepairCount << '\n';
 				}
 			}
@@ -2352,6 +2355,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				if (injuryTreatCount > 0 && playerInjury != InjuryState::Normal) {
 					injuryTreatCount--;
 					playerInjury = InjuryState::Normal;
+					SoundSys::playEffect("sound\\bandage.mp3", "bandage_item");
 					std::cout << "부상 치료 완료! 남은 치료 템: " << injuryTreatCount << '\n';
 				}
 			}
