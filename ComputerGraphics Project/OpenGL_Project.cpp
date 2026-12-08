@@ -667,8 +667,20 @@ public:
 		actualMove.y = 0.0f; 
 		glm::vec3 faceDir = (glm::length(actualMove) > 0.0001f) ? glm::normalize(actualMove) : dir;
 
-		float yaw = atan2(-faceDir.x, -faceDir.z);
-		currentYaw = yaw;
+		float desiredYaw = atan2(-faceDir.x, -faceDir.z);
+		if (deltaTime > 0.0f) {
+			float diff = desiredYaw - currentYaw;
+			const float pi = glm::pi<float>();
+			const float twoPi = glm::two_pi<float>();
+			while (diff > pi) diff -= twoPi;
+			while (diff < -pi) diff += twoPi;
+
+			float turnSpeed = 8.0f; // rad/sec
+			float maxStep = turnSpeed * deltaTime;
+			if (std::abs(diff) <= maxStep) currentYaw = desiredYaw;
+			else currentYaw += (diff > 0.0f ? maxStep : -maxStep);
+		}
+		float yaw = currentYaw;
 		glm::mat4 yawRot = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
 
 		for (size_t i = 0; i < model.size(); ++i) {
