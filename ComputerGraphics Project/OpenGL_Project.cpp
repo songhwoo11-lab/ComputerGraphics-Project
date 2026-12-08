@@ -1969,7 +1969,12 @@ void OpenGL::Timer(double time)
 				(zombies[idx].getPos().z + sepZ) >= Mincampbackz) {
 				zombies[idx].addPos(glm::vec3(0.0f, 0.0f, sepZ));
 			}
-			zombies[idx].update(pCamera->eye, 0.0f);
+
+			glm::vec3 faceTarget = pCamera->eye;
+			if (glm::length(toPlr) > zombieDetectRange && !camps.empty()) {
+				faceTarget = getClosestCampPoint(zombies[idx].getPos(), camps[0]);
+			}
+			zombies[idx].update(faceTarget, 0.0f);
 		}
 		
 		if (anyZombieNearby && (sec - lastZombieAmbientTime >= 4.0)) {
