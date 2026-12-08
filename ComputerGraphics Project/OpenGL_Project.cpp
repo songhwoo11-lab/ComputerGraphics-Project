@@ -777,10 +777,10 @@ public:
 	{ 
 		std::random_device rd;
 		std::mt19937 dre{ rd() };
-		std::uniform_int_distribution ran{1,100};
+		std::uniform_int_distribution ran{1,3};
 		auto random = ran(dre);
-		if (random <= 80) kind = Kind::None;
-		else if (random <= 90) kind = Kind::CampHealth;
+		if (random == 1) kind = Kind::None;
+		else if (random == 2) kind = Kind::CampHealth;
 		else kind = Kind::InjuryTreatment;
 	}
 	void update() {
@@ -2327,7 +2327,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				std::cout << "부상 치료 템 획득! 보유량: " << injuryTreatCount << '\n';
 				break;
 			}
-			totalMagazine += 30;
+			totalMagazine += 90;
 
 			supplies.erase(supplies.begin() + supplyIdx);
 			isColliSupply = false;
