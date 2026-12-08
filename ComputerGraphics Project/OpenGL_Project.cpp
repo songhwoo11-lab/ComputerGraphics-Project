@@ -859,13 +859,13 @@ namespace {
 	constexpr int MAX_WAVE = 8;
 	const WaveInfo waveTable[MAX_WAVE] = {
 		{  4,  3, 1 }, // Wave 1
-		{  6,  4, 2 }, // Wave 2
-		{  8,  5, 3 }, // Wave 3
-		{  9,  6, 4 }, // Wave 4
-		{ 10,  7, 4 }, // Wave 5
-		{ 12,  9, 6 }, // Wave 6
-		{ 13, 10, 7 }, // Wave 7
-		{ 15, 12, 7 }, // Wave 8
+		{  5,  4, 1 }, // Wave 2
+		{  6,  5, 2 }, // Wave 3
+		{  7,  6, 2 }, // Wave 4
+		{  8,  7, 3 }, // Wave 5
+		{ 10,  8, 3 }, // Wave 6
+		{ 13,  9, 4 }, // Wave 7
+		{ 15, 10, 5 }, // Wave 8
 	};
 
 	int currentWave = 1;
@@ -1373,7 +1373,7 @@ void OpenGL::resetGameState() {
 	playerInjury = InjuryState::Normal;
 	lastBleedTime = 0.0;
 	injuryTreatCount = 1;
-	campRepairCount = 0;
+	campRepairCount = 1;
 
 	baseHP = maxBaseHP;
 	lasthittime = 0.0;
@@ -2295,9 +2295,10 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 			MouseEntered = false;
 		}
-		else {
+		else if (StartScreen) {
 			glfwSetWindowShouldClose(window, true);
 		}
+		else { StartScreen = true; }
 		break;
 	case GLFW_KEY_R:
 		if (not reload and magazine < 30 and totalMagazine > 0)
@@ -2344,12 +2345,12 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				std::cout << "기본" << '\n';
 				break;
 			case Supply::Kind::CampHealth:
-				campRepairCount++;
+				campRepairCount += 1;
 				// 감염 치료 키트 획득
 				std::cout << "감염 치료 키트 획득! 보유량: " << campRepairCount << '\n';
 				break;
 			case Supply::Kind::InjuryTreatment:
-				injuryTreatCount++;
+				injuryTreatCount+= 3;
 				// 부상 치료
 				std::cout << "부상 치료 템 획득! 보유량: " << injuryTreatCount << '\n';
 				break;
@@ -2366,7 +2367,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				if (campRepairCount > 0) {
 					campRepairCount--;
 					playerInfection = std::max(0, playerInfection - 30);
-					SoundSys::playEffect("sound\\heal.mp3", "heal_item");
+					SoundSys::playEffect("sound\\recovery_sound.mp3", "heal_item");
 					std::cout << "감염도 회복! 현재 감염도: " << playerInfection << "% / 남은 치료 키트: " << campRepairCount << '\n';
 				}
 			}
@@ -2376,7 +2377,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 				if (injuryTreatCount > 0 && playerInjury != InjuryState::Normal) {
 					injuryTreatCount--;
 					playerInjury = InjuryState::Normal;
-					SoundSys::playEffect("sound\\bandage.mp3", "bandage_item");
+					SoundSys::playEffect("sound\\bandage_sound.mp3", "bandage_item");
 					std::cout << "부상 치료 완료! 남은 치료 템: " << injuryTreatCount << '\n';
 				}
 			}
