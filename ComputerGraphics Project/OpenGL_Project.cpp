@@ -874,6 +874,8 @@ namespace {
 	constexpr double waveInterval = 3.0; // 웨이브 클리어 후 다음 웨이브까지 대기 시간(초)
 	double supplyDropNoticeTime = -100.0;
 	int supplyDropNoticeWave = 0;
+	double waveStartNoticeTime = -100.0;
+	int waveStartNoticeWave = 0;
 
 	int baseHP = 300;
 	int maxBaseHP = 300;
@@ -1316,6 +1318,8 @@ namespace {
 
 		std::cout << "=== Wave " << wave << " 시작! (총 " << zombies.size() << "마리) ===\n";
 		SoundSys::playEffect("sound\\wave_start.mp3", "wave_start");
+		waveStartNoticeTime = glfwGetTime();
+		waveStartNoticeWave = wave;
 	}
 
 	// 이동 중 좀비끼리 겹치지 않도록 밀어내기
@@ -1405,6 +1409,8 @@ void OpenGL::resetGameState() {
 	waveClearTime = 0.0;
 	supplyDropNoticeTime = -100.0;
 	supplyDropNoticeWave = 0;
+	waveStartNoticeTime = -100.0;
+	waveStartNoticeWave = 0;
 
 	if (pCamera) {
 		pCamera->eye = glm::vec3(0.0f, 4.0f, 0.0f);
@@ -1589,6 +1595,10 @@ void OpenGL::rendering() {
 	font.RenderText(shader, ascii_to_u32("Wave: " + std::to_string(currentWave) + "/" + std::to_string(MAX_WAVE) + " (Zombies: " + std::to_string(zombies.size()) + ")"), 0, 215, 0.35, glm::vec3(1.0f, 1.0f, 0.2f));
 	if (waitingNextWave) {
 		font.RenderText(shader, ascii_to_u32("Next Wave Incoming..."), width / 2 - 120, height / 2 + 60, 0.4, glm::vec3(1.0f, 0.8f, 0.2f));
+	}
+	if (glfwGetTime() - waveStartNoticeTime <= 2.0) {
+		std::string waveMsg = "Wave " + std::to_string(waveStartNoticeWave) + " Start!";
+		font.RenderText(shader, ascii_to_u32(waveMsg), width / 2 - 100, height / 2 + 100, 0.45, glm::vec3(1.0f, 0.9f, 0.2f));
 	}
 	if (glfwGetTime() - supplyDropNoticeTime <= 2.5) {
 		font.RenderText(shader, ascii_to_u32("Supply Drop!"), width / 2 - 90, height / 2 + 20, 0.45, glm::vec3(0.3f, 1.0f, 0.4f));
@@ -2297,6 +2307,27 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			glfwSetWindowShouldClose(window, true);
 		}
 		else { returnToStartScreen(); }
+		break;
+	case GLFW_KEY_ENTER:
+		if (action == GLFW_PRESS && !StartScreen && !isInfectedGameOver) {
+			// 디버그: 현재 웨이브 적 전부 제거 후 다음 웨이브로 진행
+			zombies.clear();
+			impactEffects.clear();
+			muzzleFlashes.clear();
+			explosionEffects.clear();
+
+			if (currentWave >= MAX_WAVE) {
+				std::cout << "All Waves Clear! 요원 구출 성공!\n";
+				SoundSys::stopAlias("game_bgm");
+				SoundSys::playEffect("sound\\victory_sound.mp3", "victory");
+				returnToStartScreen();
+			}
+			else {
+				waitingNextWave = false;
+				currentWave++;
+				spawnWave(currentWave);
+			}
+		}
 		break;
 	case GLFW_KEY_R:
 		if (not reload and magazine < 30 and totalMagazine > 0)
