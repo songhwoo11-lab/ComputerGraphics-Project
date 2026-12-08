@@ -824,6 +824,7 @@ namespace {
 	Texture durabilityText;
 	Texture oneText;
 	Texture twoText;
+	Texture titleText;
 	GLuint whiteTex = 0;
 	Font font;
 
@@ -989,9 +990,9 @@ namespace {
 		glm::vec3 color = glm::vec3(1.0f, 1.0f, 1.0f);
 		GLfloat vertices[] = {
 			x - width, y + height, 0.0f, 0.0f,0.0f,1.0f, 0.0f,0.0f,
-			x - width, y - height, 0.0f, 0.0f,0.0f,1.0f, 1.0f,0.0f,
+			x - width, y - height, 0.0f, 0.0f,0.0f,1.0f, 0.0f,1.0f,
 			x + width, y - height, 0.0f, 0.0f,0.0f,1.0f, 1.0f,1.0f,
-			x + width, y + height, 0.0f, 0.0f,0.0f,1.0f, 0.0f,1.0f,
+			x + width, y + height, 0.0f, 0.0f,0.0f,1.0f, 1.0f,0.0f,
 		};
 		GLuint indices[] = {
 			0,1,2,
@@ -1443,6 +1444,7 @@ void OpenGL::startPractice()
 	durabilityText = Texture("image\\durability.png");
 	oneText = Texture("image\\one.png");
 	twoText = Texture("image\\two.png");
+	titleText = Texture("image\\title.jpg");
 	
 	unsigned char whitePixel[4] = { 255, 255, 255, 255 };
 	glGenTextures(1, &whiteTex);
@@ -1596,7 +1598,7 @@ void OpenGL::rendering() {
 		font.RenderText(shader, U"당신은 감염되었습니다! Game over", width / 2.0f - 280.0f, height - 100.0f, 0.6f, glm::vec3(1.0f, 0.0f, 0.0f));
 	}
 
-	// 작 화면 렌더링
+	// 시작 화면 렌더링
 	if (StartScreen) {
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1614,6 +1616,9 @@ void OpenGL::rendering() {
 		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(bgIdx), bgIdx, GL_STATIC_DRAW);
 		glUniform3fv(glGetUniformLocation(shader.GetShaderID(), "outColor"), 1, glm::value_ptr(glm::vec3(0.08f, 0.04f, 0.04f)));
 		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+
+		titleText.BindTexture();
+		drawUI(shader, height/2.f, height/2.f, width / 2.f, height / 2.f);
 
 		// 상단 중앙 게임 제목 ("Agent Rescue Project")
 		std::string titleStr = "Agent Rescue Project";
