@@ -2287,8 +2287,6 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 {
 	switch (key) {
 	case GLFW_KEY_Q:
-		glfwSetWindowShouldClose(window, true);
-		break;
 	case GLFW_KEY_ESCAPE:
 		if (action == GLFW_RELEASE) return;
 		if (glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
@@ -2298,7 +2296,7 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 		else if (StartScreen) {
 			glfwSetWindowShouldClose(window, true);
 		}
-		else { StartScreen = true; }
+		else { returnToStartScreen(); }
 		break;
 	case GLFW_KEY_R:
 		if (not reload and magazine < 30 and totalMagazine > 0)
