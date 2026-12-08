@@ -864,6 +864,7 @@ namespace {
 	double lastBaseHitTime = 0.0;
 	double lastZombieAmbientTime = 0.0;
 	constexpr float zombieDetectRange = 25.0f; // 플레이어 인식 거리
+	constexpr float Mincampbackz = 42.5f;
 
 	glm::vec3 lightVec = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
 
@@ -1755,7 +1756,7 @@ void OpenGL::Timer(double time)
 			} 
 
 			glm::vec3 nextZombieZ(zombie.getPos().x, 4.0f, zombie.getPos().z + deltaZ);
-			if (!checkCollision(nextZombieZ)) { 
+			if (!checkCollision(nextZombieZ) && nextZombieZ.z >= Mincampbackz) { 
 				zombie.addPos(glm::vec3(0.0f, 0.0f, deltaZ)); 
 			} 
 
@@ -1870,7 +1871,8 @@ void OpenGL::Timer(double time)
 			if (!checkCollision(glm::vec3(zombies[idx].getPos().x + sepX, 4.0f, zombies[idx].getPos().z))) {
 				zombies[idx].addPos(glm::vec3(sepX, 0.0f, 0.0f));
 			}
-			if (!checkCollision(glm::vec3(zombies[idx].getPos().x, 4.0f, zombies[idx].getPos().z + sepZ))) {
+			if (!checkCollision(glm::vec3(zombies[idx].getPos().x, 4.0f, zombies[idx].getPos().z + sepZ)) &&
+				(zombies[idx].getPos().z + sepZ) >= Mincampbackz) {
 				zombies[idx].addPos(glm::vec3(0.0f, 0.0f, sepZ));
 			}
 			zombies[idx].update(pCamera->eye, 0.0f);
@@ -1962,7 +1964,7 @@ void OpenGL::Timer(double time)
 		}
 
 		glm::vec3 nextZ = pCamera->eye + glm::vec3(0.0f, 0.0f, moveDelta.z);
-		if (not checkCollision(nextZ)) {
+		if (not checkCollision(nextZ) && nextZ.z >= Mincampbackz) {
 			pCamera->eye.z = nextZ.z;
 		}
 
