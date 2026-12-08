@@ -1306,13 +1306,13 @@ namespace {
 		const WaveInfo& info = waveTable[wave - 1];
 
 		for (int i = 0; i < info.common; ++i)
-			zombies.emplace_back(findNonOverlappingPos(), 0.05f, Zombie::ZomKind::Common);
+			zombies.emplace_back(findNonOverlappingPos(), 0.08f, Zombie::ZomKind::Common);
 
 		for (int i = 0; i < info.bomber; ++i)
-			zombies.emplace_back(findNonOverlappingPos(), 0.04f, Zombie::ZomKind::Bomber);
+			zombies.emplace_back(findNonOverlappingPos(), 0.11f, Zombie::ZomKind::Bomber);
 
 		for (int i = 0; i < info.dog; ++i)
-			zombies.emplace_back(findNonOverlappingPos(), 0.06f, Zombie::ZomKind::Dog);
+			zombies.emplace_back(findNonOverlappingPos(), 0.15f, Zombie::ZomKind::Dog);
 
 		std::cout << "=== Wave " << wave << " 시작! (총 " << zombies.size() << "마리) ===\n";
 		SoundSys::playEffect("sound\\wave_start.mp3", "wave_start");
