@@ -1742,26 +1742,36 @@ void OpenGL::Timer(double time)
 				targetPos = getClosestCampPoint(zombie.getPos(), camps[0]);
 			}
 
+			bool isAttackingCamp = (!targetingPlayer && zombie.isAttacking()); 
+			glm::vec3 campAttackAnchorPos = zombie.getPos();
+
 			glm::vec3 prevZombiePos = zombie.getPos(); 
 			zombie.update(targetPos, 1.0f / 60.0f);
 
-			glm::vec3 movedPos = zombie.getPos();
-			float deltaX = movedPos.x - prevZombiePos.x; 
-			float deltaZ = movedPos.z - prevZombiePos.z; 
-			zombie.addPos(glm::vec3(-deltaX, 0.0f, -deltaZ)); 
-
-			glm::vec3 nextZombieX(zombie.getPos().x + deltaX, 4.0f, zombie.getPos().z);
-			if (!checkCollision(nextZombieX)) {
-				zombie.addPos(glm::vec3(deltaX, 0.0f, 0.0f)); 
+			if (isAttackingCamp) { 
+				glm::vec3 anchorDelta = campAttackAnchorPos - zombie.getPos(); 
+				zombie.addPos(anchorDelta); 
+				zombie.update(targetPos, 0.0f); 
 			} 
+			else {
 
-			glm::vec3 nextZombieZ(zombie.getPos().x, 4.0f, zombie.getPos().z + deltaZ);
-			if (!checkCollision(nextZombieZ) && nextZombieZ.z >= Mincampbackz) { 
-				zombie.addPos(glm::vec3(0.0f, 0.0f, deltaZ)); 
-			} 
+				glm::vec3 movedPos = zombie.getPos();
+				float deltaX = movedPos.x - prevZombiePos.x;
+				float deltaZ = movedPos.z - prevZombiePos.z;
+				zombie.addPos(glm::vec3(-deltaX, 0.0f, -deltaZ));
 
-			zombie.update(targetPos, 0.0f);
+				glm::vec3 nextZombieX(zombie.getPos().x + deltaX, 4.0f, zombie.getPos().z);
+				if (!checkCollision(nextZombieX)) {
+					zombie.addPos(glm::vec3(deltaX, 0.0f, 0.0f));
+				}
 
+				glm::vec3 nextZombieZ(zombie.getPos().x, 4.0f, zombie.getPos().z + deltaZ);
+				if (!checkCollision(nextZombieZ) && nextZombieZ.z >= Mincampbackz) {
+					zombie.addPos(glm::vec3(0.0f, 0.0f, deltaZ));
+				}
+
+				zombie.update(targetPos, 0.0f);
+			}
 			// 0.7초 경과 후 폭발 처리
 			if (zombie.hasExploded()) {
 				// 폭발 애니메이션 생성
@@ -1862,11 +1872,15 @@ void OpenGL::Timer(double time)
 		for (size_t idx = 0; idx < zombies.size(); ++idx) {
 			if (zombies[idx].isDying()) continue;
 
+			glm::vec3 toPlr = pCamera->eye - zombies[idx].getPos(); 
+			toPlr.y = 0.0f;
+			bool attackingCampNow = (glm::length(toPlr) > zombieDetectRange) && zombies[idx].isAttacking();
+
 			glm::vec3 beforePos = preSepPos[idx];
 			glm::vec3 afterPos = zombies[idx].getPos();
-			float sepX = afterPos.x - beforePos.x;
-			float sepZ = afterPos.z - beforePos.z;
-			zombies[idx].addPos(glm::vec3(-sepX, 0.0f, -sepZ));
+			float sepX = attackingCampNow ? 0.0f : (afterPos.x - beforePos.x); 
+			float sepZ = attackingCampNow ? 0.0f : (afterPos.z - beforePos.z);
+			zombies[idx].addPos(glm::vec3(-(afterPos.x - beforePos.x), 0.0f, -(afterPos.z - beforePos.z)));
 
 			if (!checkCollision(glm::vec3(zombies[idx].getPos().x + sepX, 4.0f, zombies[idx].getPos().z))) {
 				zombies[idx].addPos(glm::vec3(sepX, 0.0f, 0.0f));
