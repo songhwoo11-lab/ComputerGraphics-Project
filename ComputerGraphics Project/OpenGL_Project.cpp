@@ -634,6 +634,7 @@ public:
 			}
 			return;
 		}
+		glm::vec3 startRootPos = rootPos;
 		glm::vec3 dir = targetPos - rootPos;
 		dir.y = 0.0f;
 
@@ -662,7 +663,11 @@ public:
 			}
 		}
 
-		float yaw = atan2(-dir.x, -dir.z);
+		glm::vec3 actualMove = rootPos - startRootPos; 
+		actualMove.y = 0.0f; 
+		glm::vec3 faceDir = (glm::length(actualMove) > 0.0001f) ? glm::normalize(actualMove) : dir;
+
+		float yaw = atan2(-faceDir.x, -faceDir.z);
 		currentYaw = yaw;
 		glm::mat4 yawRot = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
 
