@@ -1619,7 +1619,7 @@ void OpenGL::rendering() {
 		std::string titleStr = "Agent Rescue Project";
 		float titleScale = 0.85f;
 		float approxTitleW = titleStr.size() * 19.0f * titleScale;
-		float titleX = (width - approxTitleW) * 0.5f;
+		float titleX = (width - approxTitleW) * 0.5f -100.f;
 		float titleY = height - 130.0f;
 
 		titleFont.RenderText(shader, ascii_to_u32(titleStr), titleX + 3.0f, titleY - 3.0f, titleScale, glm::vec3(0.15f, 0.0f, 0.0f));
