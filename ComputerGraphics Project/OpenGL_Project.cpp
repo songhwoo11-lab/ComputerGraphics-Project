@@ -644,19 +644,21 @@ public:
 
 		float attackDist = (kind == ZomKind::Dog) ? 2.5f : 1.8f;
 
-		// 이동 및 공격 상태 판정
-		attacking = false;
-		if (dist > attackDist) {
-			float moveSpeed = speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
-			rootPos += dir * moveSpeed;
-			attackAngle = 0.0f;
-			bumpTimer = 0.0f;
-		}
-		else {
-			attacking = true;
-			attackAngle += 0.15f;
-			if (kind == ZomKind::Common) {
-				bumpTimer += deltaTime * 4.5f;
+		// 이동 및 공격 상태 판정 (deltaTime > 0 일 때만 위치/상태 갱신, 0이면 자세 갱신만)
+		if (deltaTime > 0.0f) {
+			attacking = false;
+			if (dist > attackDist) {
+				float moveSpeed = speed * (kind == ZomKind::Dog ? 2.0f : 1.0f);
+				rootPos += dir * moveSpeed;
+				attackAngle = 0.0f;
+				bumpTimer = 0.0f;
+			}
+			else {
+				attacking = true;
+				attackAngle += 0.15f;
+				if (kind == ZomKind::Common) {
+					bumpTimer += deltaTime * 4.5f;
+				}
 			}
 		}
 
@@ -864,7 +866,8 @@ namespace {
 	double lastBaseHitTime = 0.0;
 	double lastZombieAmbientTime = 0.0;
 	constexpr float zombieDetectRange = 25.0f; // 플레이어 인식 거리
-	constexpr float Mincampbackz = 42.5f;
+	constexpr float Mincampbackz = -42.5f; // 캠프 뒤쪽 경계(좀비/오브젝트용)
+	constexpr float playerMinZ = 42.5f;    // 플레이어 전진 제한(캠프 쪽으로 너무 내려가지 못하게)
 
 	glm::vec3 lightVec = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
 
@@ -1760,14 +1763,86 @@ void OpenGL::Timer(double time)
 				float deltaZ = movedPos.z - prevZombiePos.z;
 				zombie.addPos(glm::vec3(-deltaX, 0.0f, -deltaZ));
 
-				glm::vec3 nextZombieX(zombie.getPos().x + deltaX, 4.0f, zombie.getPos().z);
-				if (!checkCollision(nextZombieX)) {
-					zombie.addPos(glm::vec3(deltaX, 0.0f, 0.0f));
+				bool movedX = false;
+				bool movedZ = false;
+
+				glm::vec3 curChk(zombie.getPos().x, 4.0f, zombie.getPos().z);
+				bool curColliding = checkCollision(curChk);
+
+				// 이미 충돌 상태(끼임)면 바깥으로 밀어내기
+				if (curColliding) {
+					const float pushStep = 0.2f;
+					glm::vec3 pushDirs[4] = {
+						glm::vec3( pushStep, 0.0f, 0.0f),
+						glm::vec3(-pushStep, 0.0f, 0.0f),
+						glm::vec3(0.0f, 0.0f,  pushStep),
+						glm::vec3(0.0f, 0.0f, -pushStep)
+					};
+					for (auto& pd : pushDirs) {
+						glm::vec3 cand(zombie.getPos().x + pd.x, 4.0f, zombie.getPos().z + pd.z);
+						if (!checkCollision(cand) && cand.z >= Mincampbackz) {
+							zombie.addPos(pd);
+							curColliding = false;
+							break;
+						}
+					}
 				}
 
-				glm::vec3 nextZombieZ(zombie.getPos().x, 4.0f, zombie.getPos().z + deltaZ);
-				if (!checkCollision(nextZombieZ) && nextZombieZ.z >= Mincampbackz) {
-					zombie.addPos(glm::vec3(0.0f, 0.0f, deltaZ));
+				if (!curColliding) {
+					glm::vec3 nextZombieX(zombie.getPos().x + deltaX, 4.0f, zombie.getPos().z);
+					if (std::abs(deltaX) > 0.0001f && !checkCollision(nextZombieX)) {
+						zombie.addPos(glm::vec3(deltaX, 0.0f, 0.0f));
+						movedX = true;
+					}
+
+					glm::vec3 nextZombieZ(zombie.getPos().x, 4.0f, zombie.getPos().z + deltaZ);
+					if (std::abs(deltaZ) > 0.0001f && !checkCollision(nextZombieZ) && nextZombieZ.z >= Mincampbackz) {
+						zombie.addPos(glm::vec3(0.0f, 0.0f, deltaZ));
+						movedZ = true;
+					}
+				}
+
+				// 벽에 막혀 거의 못 움직일 때 좌/우 우회 시도
+				if (!movedX && !movedZ && (std::abs(deltaX) > 0.0001f || std::abs(deltaZ) > 0.0001f)) {
+					glm::vec3 desired(deltaX, 0.0f, deltaZ);
+					float step = glm::length(desired);
+					if (step > 0.0001f) {
+						glm::vec3 dir = desired / step;
+						glm::vec3 right(dir.z, 0.0f, -dir.x);
+						glm::vec3 tryDirs[4] = {
+							glm::normalize(dir * 0.2f + right * 0.8f),
+							glm::normalize(dir * 0.2f - right * 0.8f),
+							right,
+							-right
+						};
+
+						// 목표에 더 가까워지는 쪽 우선, 단 좀비별로 좌/우 시작을 섞어 몰림 방지
+						int order[4] = { 0, 1, 2, 3 };
+						auto distFor = [&](int idxDir) {
+							glm::vec3 cand = zombie.getPos() + tryDirs[idxDir] * step;
+							return glm::length(glm::vec3(targetPos.x - cand.x, 0.0f, targetPos.z - cand.z));
+						};
+						if (distFor(1) < distFor(0)) std::swap(order[0], order[1]);
+						if (distFor(3) < distFor(2)) std::swap(order[2], order[3]);
+						int flip = (static_cast<int>(std::floor(zombie.getPos().x * 2.0f + zombie.getPos().z * 3.0f)) & 1);
+						if (flip) {
+							std::swap(order[0], order[1]);
+							std::swap(order[2], order[3]);
+						}
+
+						for (int oi = 0; oi < 4; ++oi) {
+							const glm::vec3& td = tryDirs[order[oi]];
+							glm::vec3 candPos = zombie.getPos() + td * step;
+							bool canX = !checkCollision(glm::vec3(candPos.x, 4.0f, zombie.getPos().z));
+							bool canZ = !checkCollision(glm::vec3(zombie.getPos().x, 4.0f, candPos.z))
+								&& (candPos.z >= Mincampbackz);
+							if (canX || canZ) {
+								if (canX) zombie.addPos(glm::vec3(td.x * step, 0.0f, 0.0f));
+								if (canZ) zombie.addPos(glm::vec3(0.0f, 0.0f, td.z * step));
+								break;
+							}
+						}
+					}
 				}
 
 				zombie.update(targetPos, 0.0f);
@@ -1978,7 +2053,7 @@ void OpenGL::Timer(double time)
 		}
 
 		glm::vec3 nextZ = pCamera->eye + glm::vec3(0.0f, 0.0f, moveDelta.z);
-		if (not checkCollision(nextZ) && nextZ.z >= Mincampbackz) {
+		if (not checkCollision(nextZ) && nextZ.z >= playerMinZ) {
 			pCamera->eye.z = nextZ.z;
 		}
 
@@ -2280,22 +2355,22 @@ void OpenGL::keyboardCallback(GLFWwindow* window, int key, int scancode, int act
 			}
 			break;
 	case GLFW_KEY_F1:
-		pCamera->move(glm::vec3(0.1f, 0.0f, 0.0f));
+		pCamera->move(glm::vec3(1.f, 0.0f, 0.0f));
 		break;
 	case GLFW_KEY_F2:
-		pCamera->move(glm::vec3(-0.1f, 0.0f, 0.0f));
+		pCamera->move(glm::vec3(-1.f, 0.0f, 0.0f));
 		break;
 	case GLFW_KEY_F3:
-		pCamera->move(glm::vec3(0.0f, -0.1f, 0.0f));
+		pCamera->move(glm::vec3(0.0f, -1.f, 0.0f));
 		break;
 	case GLFW_KEY_F4:
-		pCamera->move(glm::vec3(0.0f, 0.1f, 0.0f));
+		pCamera->move(glm::vec3(0.0f, 1.f, 0.0f));
 		break;
 	case GLFW_KEY_F5:
-		pCamera->move(glm::vec3(0.0f, 0.0f, -0.1f));
+		pCamera->move(glm::vec3(0.0f, 0.0f, -1.f));
 		break;
 	case GLFW_KEY_F6:
-		pCamera->move(glm::vec3(0.0f, 0.0f, 0.1f));
+		pCamera->move(glm::vec3(0.0f, 0.0f, 1.f));
 		break;
 	case GLFW_KEY_F7:
 		pCamera->RotateYaw(glm::radians(-1.0f));
